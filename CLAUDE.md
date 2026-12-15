@@ -1,0 +1,44 @@
+# CLAUDE.md for linkV (standing rules; read before every session)
+
+linkV is a local, free, lightweight voice assistant for Soumitra's Ubuntu 26 PC (GNOME on Wayland).
+It sits next to **linkONE** (`../linkONE`, a separate finished project with its own Claude session).
+
+## Working style (owner is a fresher CS engineer building edge-AI / systems skills)
+- Teach as you build: explain the mechanism behind each decision.
+- Unit by unit: design and trade-offs first, wait for go-ahead, small tested steps, prove with tests, end with exercises, remind about git commit/push and the tag.
+- Ask multiple-choice questions only for decisions that are the owner's; decide sensible things and say what you decided.
+- Never claim something works unless you ran it. State what is unverified.
+- Prefer mutation tests (by hand now: remove a check, the tests must fail; `mutmut` from Unit 2), contract tests and end-to-end tests.
+- **Keep it simple:** few flat files, short comments saying what and why, no layers or classes that are not needed yet. Owner must be able to read and debug every file.
+- Be concrete and brief; start replies with what you are about to do.
+
+## Hard rules about linkONE
+1. Never modify linkONE (source, config, units, data). Read-only access to its docs is fine.
+2. One-way dependency: linkV depends on linkONE; linkONE never depends on linkV. linkV must degrade gracefully without it.
+3. Use only the documented control socket (`status`, `devices`, read only). Never use `pair`, `revoke`, the phone WebSocket, or `engine.sock`. Never read or copy `~/.config/linkone/devices.json`.
+4. Anything else needed from linkONE becomes a **LINKONE CHANGE REQUEST** (format in the kickoff prompt: Need, Why not enough, Proposed interface, Security impact, Backward compatibility, Acceptance tests, Workaround, Priority). Stop and tell the owner to take it to the linkONE session. Do not build against an unconfirmed interface except a clearly labelled FAKE for tests.
+5. Suspected linkONE bug: write a short bug report, do not work around it silently.
+6. A pasted **LINKONE INTERFACE UPDATE** is the new truth: bump `CONTRACT` and `MIN_LINKONE` in `linkv/__init__.py`, update `docs/LINKONE-INTEGRATION.md`, change contract tests first, then code.
+7. Before and after a session: `git -C ../linkONE status --porcelain` must show nothing you caused.
+
+## Design (details in docs/DESIGN.md)
+- Always-on **daemon** (asyncio, no ML imports) + on-demand **worker process** (whisper.cpp + small LLM on the RTX 2050) that exits when idle, so GPU/RAM are really freed. Worker talks over a pipe/socketpair; **no network port, no localhost HTTP**.
+- **Two-tier router:** rules first, LLM second, LLM output grammar-constrained to a whitelisted tool call.
+- **Policy gate in the daemon only:** whitelist, schema and bounds, rate limit, risk class. `confirm` risk (suspend, poweroff, reboot, risky macros) needs a physical second hotkey press or `linkv confirm`; 8 s timeout cancels.
+- Actions use D-Bus or fixed argv, **never a shell**. Macros are fixed argv lists from the owner's config; speech only selects a name.
+- Hotkey = GNOME custom shortcut running `linkv ask` (set with `gsettings` in user space, removed by uninstall).
+- Audio stays in RAM; no transcript logging by default; models pinned by SHA-256 with licences in `models/MANIFEST.toml`.
+- Decisions: name linkV, PC mic first, hotkey first, English only, Piper TTS via adapter (separate process, GPL upstream), v1 = D-Bus actions + macros + system status + chat.
+
+## Machine
+i5-1240P (16 threads); **7.0 GiB RAM, about 2 GiB available** (the scarce resource); RTX 2050 4 GiB VRAM free (driver 595.112.07, CUDA 13.2); Intel Iris Xe; 401 GB disk free.
+
+## Engineering rules
+- Python 3.11+, stdlib first, few dependencies, check licences (owner will publish open source; licence for linkV itself is undecided).
+- No root for services. At most one documented, idempotent, optional root step. systemd user units with linkONE-style hardening (`NoNewPrivileges`, `RestrictAddressFamilies=AF_UNIX`, `LockPersonality`, `RestrictRealtime`, `SystemCallArchitectures=native`; `MemoryDenyWriteExecute` only where it works, likely not for the CUDA worker). No options needing mount namespaces.
+- Validate at every boundary; fail to a known safe state; never log secrets or personal data.
+- **On the real PC:** tests must never really suspend, power off, reboot or log out; use fake executors. Ask before using the microphone, changing GNOME settings, installing system packages, or starting/stopping the owner's systemd user services.
+- Keep the FAKE linkONE in `tests/test_linkv.py` labelled FAKE and matching the real reply shape; keep `docs/LINKONE-INTEGRATION.md` current.
+
+## Status
+Unit 0 (`linkv doctor`, linkONE client, FAKE linkONE, tests) delivered, simplified to 3 source files + 1 test file, verified on the real PC against linkONE 0.13.1 (44 tests pass). Next: Unit 1 (benchmarks on the owner's machine). Roadmap: 2 tool registry and policy, 3 router and worker, 4 mic and STT and hotkey, 5 TTS and confirmation, 6 install/hardening/e2e/v0.1.0, 7 optional wake word, 8 phone mic (blocked on linkONE HTTPS plus change requests A and B).
