@@ -10,3 +10,7 @@ dist/
 *.bin
 *.onnx
 *.env
+
+# your recorded voice never goes in git
+bench/wavs/
+*.wav

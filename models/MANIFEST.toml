@@ -1,0 +1,95 @@
+# What linkV downloads, pinned by SHA-256. Weights and binaries live OUTSIDE git, in ~/.local/share/linkv/.
+# Licence column = what upstream states; re-check at publish time.
+
+[[binary]]
+name    = "llama.cpp b13346, Vulkan x64"
+url     = "https://github.com/ggml-org/llama.cpp/releases/download/b13346/llama-b13346-bin-ubuntu-vulkan-x64.tar.gz"
+sha256  = "21006935689880146835b33a63a78bf4ecd901878f14017576f2e20d487da251"
+licence = "MIT"
+dir     = "bin/llama-vulkan"          # run with --device Vulkan1 (Vulkan0 is the Intel iGPU)
+
+[[binary]]
+name    = "llama.cpp b13346, CUDA 12.8 x64"
+url     = "https://github.com/ggml-org/llama.cpp/releases/download/b13346/llama-b13346-bin-ubuntu-cuda-12.8-x64.tar.gz"
+sha256  = "62a715d2b94b21677561979037a082debb1ef30aea5ea932db6f0ccef0c3a974"
+licence = "MIT"
+dir     = "bin/llama-cuda128"         # needs the cudart bundle below on LD_LIBRARY_PATH; device CUDA0
+
+[[binary]]
+name    = "llama.cpp b13346, CUDA 12.8 runtime libs (cudart, cublas)"
+url     = "https://github.com/ggml-org/llama.cpp/releases/download/b13346/cudart-llama-b13346-bin-ubuntu-cuda-12.8-x64.tar.gz"
+sha256  = "44aa387e9433d6a3cd98081d968a3317ca7c64e688ddd54d225cdd63ccd1a291"
+licence = "NVIDIA CUDA EULA (redistributable runtime): check before publishing"
+dir     = "bin/llama-cuda128"
+
+
+[[source]]
+name    = "whisper.cpp v1.9.6 source (GitHub tag tarball, built for CPU into ~/.local/share/linkv/src)"
+url     = "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz"
+sha256  = "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445"
+licence = "MIT"
+
+# ---- models (file = name under ~/.local/share/linkv/models/) ----
+
+[[model]]
+name    = "whisper base.en"
+role    = "stt"
+file    = "ggml-base.en.bin"
+url     = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"
+sha256  = "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
+size_mb = 148
+licence = "MIT (OpenAI Whisper weights)"
+
+[[model]]
+name    = "whisper small.en"
+role    = "stt"
+file    = "ggml-small.en.bin"
+url     = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin"
+sha256  = "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"
+size_mb = 488
+licence = "MIT (OpenAI Whisper weights)"
+
+[[model]]
+name    = "Qwen3.5-2B Q4_K_M"
+role    = "llm"
+file    = "Qwen3.5-2B-Q4_K_M.gguf"
+url     = "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf"
+sha256  = "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
+size_mb = 1281
+licence = "Apache-2.0"
+
+[[model]]
+name    = "Llama 3.2 1B Instruct Q4_K_M"
+role    = "llm"
+file    = "Llama-3.2-1B-Instruct-Q4_K_M.gguf"
+url     = "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf"
+sha256  = "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83"
+size_mb = 808
+licence = "Llama 3.2 Community Licence (not OSI; has use restrictions and attribution rules)"
+
+[[model]]
+name    = "Llama 3.2 3B Instruct Q4_K_M"
+role    = "llm"
+file    = "Llama-3.2-3B-Instruct-Q4_K_M.gguf"
+url     = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
+sha256  = "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff"
+size_mb = 2019
+licence = "Llama 3.2 Community Licence (see above)"
+
+[[model]]
+name    = "Gemma 3 1B it Q4_K_M"
+role    = "llm"
+file    = "gemma-3-1b-it-Q4_K_M.gguf"
+url     = "https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf"
+sha256  = "8ccc5cd1f1b3602548715ae25a66ed73fd5dc68a210412eea643eb20eb75a135"
+size_mb = 806
+licence = "Gemma Terms of Use (not OSI)"
+
+[[model]]
+name    = "LFM2.5 1.2B Instruct Q4_K_M"
+role    = "llm"
+file    = "LFM2.5-1.2B-Instruct-Q4_K_M.gguf"
+url     = "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-Q4_K_M.gguf"
+sha256  = "b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5"
+size_mb = 731
+licence = "LFM Open License (Liquid AI; check commercial limits)"
