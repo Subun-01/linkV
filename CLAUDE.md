@@ -9,7 +9,7 @@ It sits next to **linkONE** (`../linkONE`, a separate finished project with its 
 - Ask multiple-choice questions only for decisions that are the owner's; decide sensible things and say what you decided.
 - Never claim something works unless you ran it. State what is unverified.
 - Prefer mutation tests (by hand now: remove a check, the tests must fail; `mutmut` from Unit 2), contract tests and end-to-end tests.
-- Run mutmut only inside `systemd-run --user --scope -p MemoryMax=800M -p MemorySwapMax=0 -p OOMPolicy=continue` with `--max-children 2`: runaway mutants (endless loops that allocate) OOM-killed VS Code on 2026-12-16.
+- Run mutmut only inside `systemd-run --user --scope --unit=linkv-mutmut -p MemoryMax=800M -p MemorySwapMax=0 -p OOMPolicy=continue` with `--max-children 2`: runaway mutants (endless loops that allocate) OOM-killed VS Code on 2026-12-16. Afterwards `systemctl --user stop linkv-mutmut.scope` (mutants can leave fake helpers running). Never `pkill -f` a pattern that also appears in your own shell command (it kills the shell).
 - **Keep it simple:** few flat files, short comments saying what and why, no layers or classes that are not needed yet. Owner must be able to read and debug every file.
 - Be concrete and brief; start replies with what you are about to do.
 

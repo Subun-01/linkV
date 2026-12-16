@@ -40,7 +40,8 @@ pytest                  # all tests: fakes everywhere, a guard refuses real powe
 LINKV_GPU_TESTS=1 pytest -k real    # opt-in: the real whisper, LLM and Piper (no mic, no sound)
 # mutation tests (gate, router); then: mutmut results
 # ALWAYS in a memory-capped scope: some mutants loop forever and eat RAM (this OOM-killed VS Code once)
-systemd-run --user --scope -p MemoryMax=800M -p MemorySwapMax=0 -p OOMPolicy=continue nice mutmut run --max-children 2 "linkv.policy*"
+systemd-run --user --scope --unit=linkv-mutmut -p MemoryMax=800M -p MemorySwapMax=0 -p OOMPolicy=continue nice mutmut run --max-children 2 "linkv.policy*"
+systemctl --user stop linkv-mutmut.scope    # afterwards: ends helpers that a broken mutant left running
 ```
 
 Daemon and tools (Unit 2):

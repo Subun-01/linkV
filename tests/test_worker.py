@@ -18,6 +18,7 @@ from linkv import router
 from linkv import worker as W
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_llama.py")
+MADE = []                  # every worker a test makes: stopped after the test, even if it forgets
 
 
 @pytest.fixture
@@ -25,6 +26,8 @@ def folder():
     d = tempfile.mkdtemp(prefix="lvw")
     os.chmod(d, 0o700)
     yield d
+    while MADE:
+        MADE.pop().stop()  # a forgotten fake server would live on after pytest (found in Unit 6)
     shutil.rmtree(d, ignore_errors=True)
 
 
@@ -34,6 +37,7 @@ def make(folder, mode="normal", reply=None, **kw):
         env["FAKE_REPLY"] = reply
     w = W.Worker(os.path.join(folder, "llm.sock"),
                  argv=lambda sock: [sys.executable, FAKE, "--host", sock], env=env, **kw)
+    MADE.append(w)
     return w
 
 

@@ -36,6 +36,8 @@ pw-play, a beep, notify-send, nvidia-smi, wpctl, the linkONE socket, logind `Can
 | systemd 259 puts a user service in a "manager" session, not your desktop session: `loginctl lock-session` without a session id would not reliably target your screen. | `loginctl lock-session auto` ("my session, or else my desktop session"); `session-status auto` resolved to the desktop session from inside a service. |
 | polkit decides power permission by session; a service is outside the desktop session. | Checked read-only: logind answers `CanPowerOff/CanSuspend/CanReboot = yes` from a service. doctor checks it. |
 | The LLM runs in its own scope, so killing the daemon hard could leave it holding 1.4 GB of VRAM. | `ExecStopPost` ends it. Live: SIGKILL of the daemon -> GPU back to 11 MiB, service restarted in 1 s. |
+| Every full test run left one FAKE llama-server running (a test forgot `stop()`), and mutmut runs left fake mics: 19 orphans, ~350 MB of RAM, found at the end of the session. | The test's fixture now stops every worker it made; `tests/conftest.py` fails the run if any FAKE helper outlives it (planted leak: caught). Orphans killed. |
+| `pkill -f "--host .../llm.sock"` (ExecStopPost) also matched a shell whose command mentioned the path. | Pattern now requires the program itself: `^[^ ]*/llama-server .*--host %t/linkv/llm[.]sock` (tested with a decoy process; crash cleanup re-checked). |
 | First whisper run after a pause: 2.7 s (model file not in the disk cache); next run 0.6 s. Not the sandbox (same inside and outside). | Noted. A future option: keep whisper loaded like the LLM worker. |
 
 ## Verified live on the owner's PC

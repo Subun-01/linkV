@@ -47,13 +47,13 @@ def test_no_end_of_line_comments():
     """`Key=value  # text` makes the value 'value  # text', which systemd rejects and ignores."""
     for (section, key), values in settings().items():
         for v in values:
-            assert "#" not in v or key == "ExecStopPost", f"{key}={v}"
+            assert "#" not in v, f"{key}={v}"
 
 
 def test_runs_live_from_the_installed_command_and_cleans_up_the_worker():
     s = settings()
     assert s[("Service", "ExecStart")] == ["@LINKV@ daemon --live"]
-    assert s[("Service", "ExecStopPost")] == ['-/usr/bin/pkill -u %U -f -- "--host %t/linkv/llm.sock"']
+    assert s[("Service", "ExecStopPost")] == ['-/usr/bin/pkill -u %U -f -- "^[^ ]*/llama-server .*--host %t/linkv/llm[.]sock"']
     assert s[("Service", "Restart")] == ["on-failure"]
     assert s[("Install", "WantedBy")] == ["graphical-session.target"]
 

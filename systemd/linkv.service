@@ -13,7 +13,9 @@ After=graphical-session.target
 ExecStart=@LINKV@ daemon --live
 # The LLM worker runs in its own memory-capped scope, so stopping this service does not end it by
 # itself. A clean stop does; this line also ends it after a crash or an out-of-memory kill.
-ExecStopPost=-/usr/bin/pkill -u %U -f -- "--host %t/linkv/llm.sock"
+# The pattern must match the PROGRAM (first word ends in /llama-server), not just any command
+# line that mentions the socket path: a looser pattern also matched a shell (tested).
+ExecStopPost=-/usr/bin/pkill -u %U -f -- "^[^ ]*/llama-server .*--host %t/linkv/llm[.]sock"
 Restart=on-failure
 RestartSec=3
 

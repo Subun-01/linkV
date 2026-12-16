@@ -75,6 +75,7 @@ def test_600_mixed_requests_leak_nothing(monkeypatch, tmp_path):
         speaker.playing()                                  # what the daemon's idle loop does every 5 s
         after = counts()
     finally:
+        speaker.stop()
         loop.call_soon_threadsafe(srv.close)
         loop.call_soon_threadsafe(loop.stop)
         thread.join(2)
