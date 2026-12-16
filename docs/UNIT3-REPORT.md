@@ -16,7 +16,7 @@ Measured 2026-12-16 on the owner's PC. Re-run: `python bench/run_router.py` (GPU
 |---|---|---|---|---|---|
 | Unit 1 set, clean text | 92% | 32/50, 0 wrong | 14/18 | 4/6 | 585 ms |
 | Unit 1 set, owner's voice (whisper small.en) | 84% | 25/50, 0 wrong | 17/25 | 4/6 | 431 ms |
-| **Held-out** (written and committed before the rules: `6ec3db2`, rules frozen in `d0a81bd`) | **92%** (35/38) | 23/38, **0 wrong** | 12/15 | 2/4 | 515 ms |
+| **Held-out** (written and committed before the rules: `bd2d640`, rules frozen in `4e97f21`) | **92%** (35/38) | 23/38, **0 wrong** | 12/15 | 2/4 | 515 ms |
 
 - Rules: about 0.1 ms, never wrong on any set. Most everyday commands never wake the GPU.
 - Compared with the LLM alone (Unit 1): 88% -> 92% clean, 78% -> 84% on the owner's voice.
