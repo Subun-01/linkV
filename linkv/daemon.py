@@ -4,10 +4,11 @@ Protocol (same as linkONE's control socket): connect, send ONE JSON line, read O
   {"cmd":"call","tool":"volume","args":{"action":"down"}}   -> the gate's reply
   {"cmd":"say","text":"turn the volume down"}              -> router, then the gate's reply (+ tier, ms)
   {"cmd":"ask"}            the hotkey (`linkv ask`), a small state machine:
-        idle                   -> listen (mic), whisper, router, gate; reply when done
+        idle                   -> beep, listen (mic), beep, whisper, router, gate; SPEAK the reply
         listening              -> stop listening now (you finished talking)
-        a confirm is pending   -> THIS press is the physical confirmation
-        busy (thinking/acting) -> ignored
+        a confirm is pending   -> THIS press is the physical confirmation (1 to 8 s after the question)
+        busy (thinking/acting) -> ignored, with a low beep
+      Voice in -> voice out: only `ask` speaks. Typed commands (call, say) answer in the terminal.
   {"cmd":"confirm"} / {"cmd":"cancel"}                     -> the gate's reply
   {"cmd":"ping"}                                            -> {"ok":true,"live":..,"pending":..}
 Only our own user can connect: socket 0600 in a 0700 dir, and the kernel tells us the
@@ -25,7 +26,7 @@ import sys
 import threading
 import time
 
-from . import audio, policy, router
+from . import audio, policy, router, tts
 from . import tools as T
 from . import worker as W
 
@@ -103,8 +104,18 @@ def no_mic(stop):
     raise audio.AudioError("no microphone in this daemon")
 
 
+LABELS = {"suspend": "Suspend", "poweroff": "Power off", "reboot": "Restart"}
+
+
+def question(pending):
+    """The pending risky action -> the spoken question. (The notification keeps the gate's text.)"""
+    tool, args, _ = pending
+    label = LABELS.get(tool) or (f"Run {args['name']}" if tool == "macro" else tool)
+    return f"{label}? Press the key again to confirm."
+
+
 def notify(text):
-    """Desktop notification (feedback until speech output in Unit 5). Best effort: never fails.
+    """Desktop notification: what was understood or done, also when speech is off. Never fails.
     --transient: GNOME does not keep it in the notification list (a chat reply may be personal).
     "--" ends the options, so a reply that starts with "-" cannot become a notify-send option."""
     try:
@@ -120,11 +131,14 @@ def _peer_uid(writer):
     return struct.unpack("3i", creds)[1]
 
 
-async def start(gate, path, live=False, ask_llm=no_llm, listen=no_mic, warm=None, notify=lambda text: None):
+async def start(gate, path, live=False, ask_llm=no_llm, listen=no_mic, warm=None, notify=lambda text: None,
+                speaker=None, expire_s=policy.CONFIRM_S + 0.2):
     """Prepare the private dir, refuse to run twice, bind the socket. Returns the asyncio server.
 
-    listen(stop_event) -> text or None: the mic + whisper (audio.listen). warm(): start the LLM early.
-    notify(text): show feedback. All three are swapped for fakes in the tests."""
+    listen(stop_event, ended) -> text or None: the mic + whisper (audio.listen). warm(): start the LLM early.
+    notify(text): show feedback. speaker: tts.Speaker (or tts.Silent). All are fakes in the tests.
+    expire_s: when to announce that a voice-asked confirmation ran out (tests make it short)."""
+    speaker = speaker or tts.Silent()
     folder = os.path.dirname(path)
     os.makedirs(folder, mode=0o700, exist_ok=True)
     info = os.stat(folder)
@@ -144,6 +158,7 @@ async def start(gate, path, live=False, ask_llm=no_llm, listen=no_mic, warm=None
     # The hotkey's state. Only touched from the event loop (one thread), so no lock is needed:
     # every check-and-set below happens without an `await` in between.
     hot = {"mode": "idle", "stop": None}           # mode: idle | listening | busy
+    tasks = set()                                  # running timers: keep a reference, or Python may drop them
 
     def background(fn, *args):
         """Run fn in a thread and do not wait: a notification must never hold up the loop
@@ -161,6 +176,24 @@ async def start(gate, path, live=False, ask_llm=no_llm, listen=no_mic, warm=None
         async with lock:
             return await asyncio.to_thread(act, gate, u)
 
+    def answer(reply):
+        """Show AND speak the outcome. Never logged: a chat reply may be personal."""
+        shown = reply.get("text") or reply.get("error", "")
+        background(notify, shown)
+        background(speaker.say, shown)
+
+    async def expire(p):
+        """A voice-asked confirmation ran out: say so, instead of silently forgetting it."""
+        await asyncio.sleep(expire_s)
+        async with lock:
+            if gate.pending is not p or gate.now() <= p[2]:
+                return                             # confirmed, replaced, or (fake clock) not yet due
+            gate.cancel()
+        log("ask: confirmation timed out -> cancelled")
+        background(notify, "Cancelled: not confirmed in time.")
+        if hot["mode"] == "idle":                  # never speak into the mic while you are talking
+            background(speaker.say, "Cancelled.")
+
     async def ask(why):
         if hot["mode"] == "listening":
             hot["stop"].set()                      # second press: "I have finished talking"
@@ -169,17 +202,19 @@ async def start(gate, path, live=False, ask_llm=no_llm, listen=no_mic, warm=None
         if hot["mode"] == "busy":                  # ignored: no queue, no race. But SAY so, or the
             log("ask: press -> ignored (busy)")    # next press does something you do not expect
             background(notify, "Still working on the last one...")
+            background(speaker.beep, "error")
             return {"ok": False, "error": "busy"}
         if gate.pending and gate.now() <= gate.pending[2]:
             asked_at = gate.pending[2] - policy.CONFIRM_S
             if gate.now() - asked_at < CONFIRM_MIN_S:
                 log("ask: press -> ignored (too soon to be a confirmation)")
                 background(notify, "Too soon. Press again to confirm.")
-                return {"ok": False, "error": "too soon to confirm"}
+                return {"ok": False, "error": "too soon to confirm"}   # the question keeps playing
             log("ask: press -> confirm")
+            speaker.stop()                         # cut the question: you answered it (fast: no await)
             async with lock:                       # a risky action waits: this press confirms it
                 reply = await asyncio.to_thread(handle, gate, {"cmd": "confirm"}, live)
-            background(notify, reply.get("text") or reply.get("error", ""))
+            answer(reply)
             return reply
         hot["mode"], hot["stop"] = "listening", threading.Event()
         log("ask: press -> listen")
@@ -187,9 +222,13 @@ async def start(gate, path, live=False, ask_llm=no_llm, listen=no_mic, warm=None
             background(notify, "Listening...")
             if warm:                               # load the LLM while you talk (hides 2-3 s)
                 background(warm)
+            # Rising beep = "speak now". It also cuts a reply that is still playing (barge-in).
+            # Wait for its end: the mic must not hear it (it would look like speech).
+            await asyncio.to_thread(speaker.beep, "listen", True)
             t0 = time.monotonic()
             try:
-                text = await asyncio.to_thread(listen, hot["stop"])
+                # falling beep the moment the recording is kept, before whisper: "got it"
+                text = await asyncio.to_thread(listen, hot["stop"], lambda: speaker.beep("done"))
             except audio.AudioError as exc:
                 text, reply = None, {"ok": False, "error": f"Microphone or speech problem: {exc}"}
             else:
@@ -204,7 +243,14 @@ async def start(gate, path, live=False, ask_llm=no_llm, listen=no_mic, warm=None
                 reply["heard"] = text              # only back to YOUR terminal, never logged
         finally:
             hot["mode"], hot["stop"] = "idle", None
-        background(notify, reply.get("text") or reply.get("error", ""))
+        if reply.get("status") == "confirm" and gate.pending:
+            background(notify, reply["text"])
+            background(speaker.say, question(gate.pending))
+            task = asyncio.get_running_loop().create_task(expire(gate.pending))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+        else:
+            answer(reply)
         return reply
 
     async def client(reader, writer):
@@ -242,8 +288,9 @@ async def start(gate, path, live=False, ask_llm=no_llm, listen=no_mic, warm=None
     return server
 
 
-def main(live=False):
+def main(live=False, quiet=False):
     runner = T.Runner(live=live)
+    speaker = tts.Silent() if quiet else tts.Speaker(log=log)
     gate = policy.Gate(T.make_execute(runner))
     path = socket_path()
     worker = W.Worker(os.path.join(os.path.dirname(path), "llm.sock"))
@@ -252,7 +299,7 @@ def main(live=False):
     async def run():
         nonlocal started
         server = await start(gate, path, live, ask_llm=worker.ask, listen=audio.listen,
-                             warm=worker.warm, notify=notify)
+                             warm=worker.warm, notify=notify, speaker=speaker)
         started = True
         # Stop cleanly on Ctrl+C (SIGINT) AND on SIGTERM (what systemd and `kill` send).
         # Set explicitly: a program started in the background by a script inherits
@@ -260,16 +307,19 @@ def main(live=False):
         stop = asyncio.Event()
         for sig in (signal.SIGINT, signal.SIGTERM):
             asyncio.get_running_loop().add_signal_handler(sig, stop.set)
-        log(f"linkv daemon listening on {path} ({'LIVE' if live else 'DRY-RUN'}; power stays dry-run until Unit 6)")
+        log(f"linkv daemon listening on {path} ({'LIVE' if live else 'DRY-RUN'}; power stays dry-run until Unit 6)"
+            f"{'; quiet: no speech, no beeps' if quiet else ''}")
         async def idle_loop():                     # stop the LLM worker after IDLE_S without questions
             while True:
                 await asyncio.sleep(5)
+                speaker.playing()                  # also reaps finished sound processes (no zombies)
                 if await asyncio.to_thread(worker.idle_check):
                     log("LLM worker stopped (idle): GPU memory freed")
         idle = asyncio.create_task(idle_loop())
         async with server:
             await stop.wait()
         idle.cancel()
+        speaker.stop()
         await asyncio.to_thread(worker.stop)
         log("stopped")
 

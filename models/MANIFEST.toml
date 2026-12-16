@@ -93,3 +93,26 @@ url     = "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/mai
 sha256  = "b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5"
 size_mb = 731
 licence = "LFM Open License (Liquid AI; check commercial limits)"
+
+# ---- speech output (Unit 5) ----
+
+[[model]]
+name    = "Piper voice en_US joe medium"
+role    = "tts"
+file    = "en_US-joe-medium.onnx"
+url     = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx"
+sha256  = "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2"
+size_mb = 61
+licence = "voice dataset CC0 (its MODEL_CARD); re-check the voice repo's licence at publish time"
+
+[[model]]
+name    = "Piper voice en_US joe medium, config"
+role    = "tts"
+file    = "en_US-joe-medium.onnx.json"
+url     = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx.json"
+sha256  = "9b91a652090ffa8a49e36569afa9acc8ead2b3a22a950e8e6ca11914f3e85d56"
+size_mb = 0
+licence = "as the voice"
+
+# Piper itself (piper1-gpl 1.9.2, GPL-3.0-or-later) and its wheels are pinned in
+# models/piper-requirements.txt and installed into their own venv: linkV never imports them.

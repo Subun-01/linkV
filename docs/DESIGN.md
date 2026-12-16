@@ -178,7 +178,7 @@ Minimum linkONE version: **0.6.0**. If linkONE is missing or too old, doctor say
 | **Model error or hallucination** | The LLM invents a tool or argument | Grammar-constrained output, then schema and bounds validation in the daemon, then the whitelist. The worker has no power to act; only the daemon executes. |
 | **Prompt injection** | Text that tells the model to ignore its rules | v1 feeds the LLM only your own transcribed speech. No web pages, files, mail or notifications. Adding such inputs later requires a new threat review. |
 | **Shell or argument injection** | A macro name with `; rm -rf` | No shell anywhere. Macros are fixed argv lists in a config you wrote; speech selects a name from the list, never builds a command. Numeric args are clamped (volume 0 to 100, step 1 to 30). |
-| **Destructive action by accident** | Suspend or power off while working | `confirm` risk class with a spoken and on-screen prompt, 8 s timeout means cancel, optional 5 s countdown with cancel. |
+| **Destructive action by accident** | Suspend or power off while working | `confirm` risk class with a spoken and on-screen prompt, 8 s timeout means cancel, optional 5 s countdown with cancel (not built in v1: see UNIT5-REPORT). |
 | **Local malicious program** | Something running as you talks to the control socket | Same posture as linkONE: it can already do anything you can. Socket is 0600 in a 0700 directory plus `SO_PEERCRED`. Accepted risk, documented. |
 | **Network attacker** | Anyone on your Wi-Fi | linkV opens **no ports**. Nothing to attack from the LAN. |
 | **Browser to localhost attack** | A web page calling a local model server | Not possible: workers use pipes, not HTTP. |

@@ -201,12 +201,15 @@ def transcribe(pcm, argv=None, timeout=STT_TIMEOUT):
     return clean(r.stdout.decode("utf-8", "replace"))
 
 
-def listen(stop=None):
+def listen(stop=None, ended=None):
     """Mic -> text for one utterance. None = nobody spoke. Raises AudioError.
+    ended(): called the moment the recording is kept, BEFORE whisper runs (the "got it" beep).
     Logs timings only (how long you spoke, how long whisper took), never the words."""
     pcm = record(stop)
     if pcm is None:
         return None
+    if ended:
+        ended()
     t = time.monotonic()
     text = transcribe(pcm)
     print(time.strftime("%H:%M:%S"), f"audio: {len(pcm) / 2 / RATE:.1f} s recorded, whisper {round((time.monotonic() - t) * 1000)} ms",

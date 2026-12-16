@@ -326,7 +326,17 @@ def test_listen_nobody_spoke_never_runs_whisper(mic, stt, monkeypatch):
     monkeypatch.setattr(A, "NO_SPEECH_S", 0.3)
     monkeypatch.setenv("FAKE_STT", "fail")         # would raise if whisper ran
     mic("silence")
-    assert A.listen() is None
+    ended = []
+    assert A.listen(ended=lambda: ended.append(1)) is None and ended == []    # no "got it" beep
+
+
+def test_listen_says_ended_before_whisper_runs(mic, stt, monkeypatch):
+    mic("speech")
+    order = []
+    real = A.transcribe
+    monkeypatch.setattr(A, "transcribe", lambda pcm: order.append("whisper") or real(pcm))
+    assert A.listen(ended=lambda: order.append("ended")) == "Turn the volume down."
+    assert order == ["ended", "whisper"]
 
 
 # ---- the REAL whisper (opt-in) ---------------------------------------------------------------

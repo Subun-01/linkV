@@ -4,10 +4,9 @@ A local, free, lightweight voice assistant for an Ubuntu PC. It sits next to
 [linkONE](../linkONE) (the phone remote control) and depends on it in one direction only:
 linkV may read linkONE's status; linkONE never knows linkV exists and is never modified.
 
-**Status: Unit 4** (tools, policy gate, daemon, router with rules + local LLM, microphone +
-whisper speech recognition, Ctrl+Alt+Space hotkey). Feedback is a desktop notification; speech
-output comes in Unit 5.
-Plan: `docs/DESIGN.md`. Benchmarks: `docs/UNIT1-REPORT.md`.
+**Status: Unit 5** (tools, policy gate, daemon, router with rules + local LLM, microphone +
+whisper speech recognition, Ctrl+Alt+Space hotkey, spoken replies with Piper, beeps, spoken
+confirmation). Plan: `docs/DESIGN.md`. Benchmarks: `docs/UNIT1-REPORT.md`.
 Link to linkONE: `docs/LINKONE-INTEGRATION.md`.
 
 ## Try it
@@ -54,6 +53,19 @@ itself after 0.8 s of silence; 8 s at most). A risky action such as power off as
 press again 1 to 8 s later to CONFIRM it. Presses while it is busy are ignored, and it says so.
 Audio is never written to a file and the transcript is never logged (`docs/UNIT4-REPORT.md`).
 
+Speech output (Unit 5): a rising beep means "speak now", a falling beep "got it", then the answer
+is spoken. A risky action is asked out loud ("Power off? Press the key again to confirm.") and
+says "Cancelled." if you do not press within 8 s. Press while it talks to cut it short.
+
+```bash
+python3 -m venv ~/.local/share/linkv/piper-venv     # Piper: separate program, own venv (GPL-3.0)
+~/.local/share/linkv/piper-venv/bin/pip install --require-hashes --only-binary=:all: -r models/piper-requirements.txt
+# voice files (en_US-joe-medium .onnx + .onnx.json) -> ~/.local/share/linkv/models/, sha256 in models/MANIFEST.toml
+linkv speak "hello"                  # checks the voice and the speakers, no daemon needed
+linkv daemon --quiet                 # no speech, no beeps (notifications only)
+```
+Details: `docs/UNIT5-REPORT.md`.
+
 Every call passes the policy gate (`linkv/policy.py`): whitelist, argument schema, rate limit,
 and the risk rule (power and risky macros wait for `linkv confirm`). Macro file example
 (mode 0600; any bad entry disables the whole file):
@@ -79,12 +91,15 @@ linkv/router.py      sentence -> tool call: rules first, then the LLM with a JSO
 linkv/worker.py      starts/stops llama-server (Qwen) on a Unix socket, memory-capped, idle exit
 linkv/audio.py       microphone (pw-record) -> end of speech -> whisper-cli, all through pipes
 linkv/hotkey.py      adds/removes ONLY our GNOME custom shortcut (gsettings, fixed argv)
-linkv/cli.py         doctor | version | daemon | call | say | ask | confirm | cancel | hotkey
+linkv/tts.py         speech out: text -> Piper -> pw-play through pipes; beeps made in code
+linkv/cli.py         doctor | version | daemon | call | say | ask | confirm | cancel | hotkey | speak
 tests/               test_linkv, test_policy, test_tools, test_daemon, test_router, test_worker,
-                     test_audio, test_hotkey, test_bench
-                     FAKES: fake_llama.py, fake_pwrecord.py, fake_whisper.py (no model, no mic)
+                     test_audio, test_hotkey, test_tts, test_bench
+                     FAKES: fake_llama.py, fake_pwrecord.py, fake_whisper.py, fake_piper.py,
+                     fake_pwplay.py (no model, no mic, no sound)
 bench/               Unit 1 benchmark harness
-docs/                DESIGN.md (plan), LINKONE-INTEGRATION.md (the contract)
+docs/                DESIGN.md (plan), LINKONE-INTEGRATION.md (the contract), UNITn-REPORT.md
+models/              MANIFEST.toml (every download pinned by sha256), piper-requirements.txt
 ```
 
 New files get added unit by unit, only when a unit needs them.

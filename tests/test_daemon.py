@@ -264,7 +264,26 @@ def test_cli_say(say_server, capsys):
     assert "understood by rules" in out and say_server.ran == [("lock", {})]
 
 
-# ---- ask: the hotkey state machine (FAKE mic, FAKE LLM, fake clock) ----------------------------
+# ---- ask: the hotkey state machine (FAKE mic, FAKE LLM, FAKE speaker, fake clock) --------------
+class FakeSpeaker:
+    """FAKE tts.Speaker: records what WOULD be played. No sound."""
+
+    def __init__(self):
+        self.events = []
+
+    def say(self, text):
+        self.events.append(("say", text))
+
+    def beep(self, kind, wait=False):
+        self.events.append(("beep", kind, wait))
+
+    def stop(self):
+        self.events.append(("stop",))
+
+    def playing(self):
+        return False
+
+
 @pytest.fixture
 def ask_server(runtime):
     """A daemon whose 'microphone' is a function each test controls. Nothing real is recorded."""
@@ -275,12 +294,14 @@ def ask_server(runtime):
     mic = {"text": "turn the volume down", "wait_for_stop": False, "error": None, "calls": 0}
     llm = {"reply": '{"tool": "chat", "args": {"reply": "A joke."}}', "delay": 0}
 
-    def fake_listen(stop):
+    def fake_listen(stop, ended):
         mic["calls"] += 1
         if mic["error"]:
             raise audio.AudioError(mic["error"])
         if mic["wait_for_stop"]:
             mic["stopped"] = stop.wait(5)              # someone talking until the second press
+        if mic["text"] is not None:
+            ended()                                    # like audio.listen: recording kept, whisper next
         return mic["text"]
 
     def fake_llm(messages, schema):
@@ -288,13 +309,23 @@ def ask_server(runtime):
         return llm["reply"]
     gate = policy.Gate(lambda tool, args: ran.append((tool, args)) or (args.get("reply") or f"did {tool}"),
                        macros=lambda: {}, now=lambda: clock[0])
+    speaker = FakeSpeaker()
     loop = asyncio.new_event_loop()
     srv = loop.run_until_complete(daemon.start(gate, path, ask_llm=fake_llm, listen=fake_listen,
-                                               warm=lambda: warmed.append(1), notify=notes.append))
+                                               warm=lambda: warmed.append(1), notify=notes.append,
+                                               speaker=speaker, expire_s=0.3))
     thread = threading.Thread(target=loop.run_forever, daemon=True)
     thread.start()
-    yield SimpleNamespace(path=path, ran=ran, notes=notes, warmed=warmed, clock=clock, mic=mic, llm=llm)
-    loop.call_soon_threadsafe(srv.close)
+    yield SimpleNamespace(path=path, ran=ran, notes=notes, warmed=warmed, clock=clock, mic=mic, llm=llm,
+                          sounds=speaker.events, gate=gate)
+
+    async def shutdown():                              # cancel pending timers, or asyncio complains
+        srv.close()
+        rest = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        for t in rest:
+            t.cancel()
+        await asyncio.gather(*rest, return_exceptions=True)
+    asyncio.run_coroutine_threadsafe(shutdown(), loop).result(5)
     loop.call_soon_threadsafe(loop.stop)
     thread.join(2)
 
@@ -439,6 +470,45 @@ def test_ask_end_to_end_through_the_real_audio_code(runtime, monkeypatch):
         thread.join(2)
 
 
+@pytest.mark.skipif(os.environ.get("LINKV_GPU_TESTS") != "1", reason="real model test: set LINKV_GPU_TESTS=1")
+def test_ask_end_to_end_with_the_real_voice(runtime, monkeypatch, tmp_path):
+    """FAKE mic -> FAKE whisper -> rules -> gate -> REAL Piper -> FAKE pw-play: the whole chain, silently."""
+    import sys
+    import time as _t
+    from linkv import audio, tts
+    if not os.path.exists(tts.PIPER_PY):
+        pytest.skip("piper-venv not installed")
+    here = os.path.dirname(os.path.abspath(__file__))
+    monkeypatch.setattr(audio, "record_argv", lambda: [sys.executable, os.path.join(here, "fake_pwrecord.py")])
+    monkeypatch.setattr(audio, "whisper_argv", lambda: [sys.executable, os.path.join(here, "fake_whisper.py")])
+    monkeypatch.setenv("FAKE_MIC", "speech")
+    monkeypatch.setenv("FAKE_TEXT", " Turn the volume down.")
+    monkeypatch.setenv("FAKE_PLAYED", str(tmp_path / "played"))
+    play = lambda rate: [sys.executable, os.path.join(here, "fake_pwplay.py"), "--rate", str(rate)]
+    speaker = tts.Speaker(play=play)
+    path = os.path.join(runtime, "linkv", "control.sock")
+    gate = policy.Gate(lambda tool, args: "Volume down.", macros=lambda: {})
+    loop = asyncio.new_event_loop()
+    srv = loop.run_until_complete(daemon.start(gate, path, listen=audio.listen, speaker=speaker))
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    try:
+        assert ask(path)["text"] == "Volume down."
+        for _ in range(200):                                   # Piper loads, speaks, exits
+            _t.sleep(0.05)
+            lines = (tmp_path / "played").read_text().split("\n") if (tmp_path / "played").exists() else []
+            if len(lines) >= 4:                                # 3 sounds: listen beep, done beep, reply
+                break
+        sizes = [int(x.split()[0]) for x in lines if x]
+        assert sizes[:2] == [len(tts.BEEPS["listen"]), len(tts.BEEPS["done"])]
+        assert 0.5 < sizes[2] / 2 / tts.VOICE_RATE < 3                        # about a second of real speech
+    finally:
+        speaker.stop()
+        loop.call_soon_threadsafe(srv.close)
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(2)
+
+
 def test_cli_ask(ask_server, capsys):
     assert cli.main(["ask", "--why"]) == 0
     out = capsys.readouterr().out
@@ -466,3 +536,113 @@ def test_notify_never_fails(monkeypatch):
         raise OSError("no notify-send")
     monkeypatch.setattr(daemon.subprocess, "run", boom)
     daemon.notify("hi")                                        # no exception
+
+
+# ---- ask: what you HEAR (Unit 5) -----------------------------------------------------------------
+def test_sounds_in_order_beep_listen_beep_reply(ask_server):
+    ask(ask_server.path)
+    settle()
+    assert ask_server.sounds == [("beep", "listen", True),     # waited for: the mic must not hear it
+                                 ("beep", "done", False),      # recording kept, whisper runs now
+                                 ("say", "did volume")]
+
+
+def test_nothing_heard_no_got_it_beep_and_says_so(ask_server):
+    ask_server.mic["text"] = None
+    ask(ask_server.path)
+    settle()
+    assert ask_server.sounds == [("beep", "listen", True), ("say", "I didn't catch that.")]
+
+
+def test_mic_problem_is_spoken(ask_server):
+    ask_server.mic["error"] = "the microphone stopped"
+    ask(ask_server.path)
+    settle()
+    assert ask_server.sounds[-1] == ("say", "Microphone or speech problem: the microphone stopped")
+
+
+def test_busy_press_gives_a_low_beep(ask_server):
+    ask_server.mic["text"] = "tell me a joke"
+    ask_server.llm["delay"] = 1
+    t = threading.Thread(target=lambda: ask(ask_server.path))
+    t.start()
+    settle()
+    ask(ask_server.path)
+    settle()
+    assert ("beep", "error", False) in ask_server.sounds
+    t.join(5)
+
+
+def test_risky_action_asks_out_loud_and_the_press_cuts_the_question(ask_server):
+    ask_server.mic["text"] = "shut down the computer"
+    ask(ask_server.path)
+    settle()
+    assert ask_server.sounds[-1] == ("say", "Power off? Press the key again to confirm.")
+    assert ask_server.notes[-1] == "Confirm poweroff within 8 seconds."          # screen: the gate's words
+    ask_server.clock[0] += daemon.CONFIRM_MIN_S
+    ask(ask_server.path)
+    settle()
+    assert ask_server.sounds[-2:] == [("stop",), ("say", "did poweroff")]
+
+
+def test_too_soon_press_does_not_cut_the_question(ask_server):
+    ask_server.mic["text"] = "shut down the computer"
+    ask(ask_server.path)
+    settle()
+    before = list(ask_server.sounds)
+    ask(ask_server.path)                                       # too soon
+    settle()
+    assert ask_server.sounds == before
+
+
+def test_unconfirmed_question_times_out_out_loud(ask_server, capsys):
+    ask_server.mic["text"] = "shut down the computer"
+    ask(ask_server.path)
+    ask_server.clock[0] += policy.CONFIRM_S + 0.1              # nobody pressed
+    import time as _t
+    _t.sleep(0.6)                                              # expire_s is 0.3 in this fixture
+    assert ask_server.gate.pending is None and ask_server.ran == []
+    assert ask_server.notes[-1] == "Cancelled: not confirmed in time."
+    assert ask_server.sounds[-1] == ("say", "Cancelled.")
+    assert "confirmation timed out -> cancelled" in capsys.readouterr().err
+
+
+def test_confirmed_action_is_not_announced_as_cancelled(ask_server):
+    ask_server.mic["text"] = "shut down the computer"
+    ask(ask_server.path)
+    ask_server.clock[0] += daemon.CONFIRM_MIN_S
+    ask(ask_server.path)                                       # confirmed
+    ask_server.clock[0] += policy.CONFIRM_S
+    import time as _t
+    _t.sleep(0.6)
+    assert ("say", "Cancelled.") not in ask_server.sounds and ask_server.ran == [("poweroff", {})]
+
+
+def test_timeout_while_you_talk_cancels_but_stays_silent(ask_server):
+    ask_server.mic["text"] = "shut down the computer"
+    ask(ask_server.path)
+    ask_server.clock[0] += policy.CONFIRM_S + 0.1              # too late: this press LISTENS
+    ask_server.mic["wait_for_stop"] = True
+    t = threading.Thread(target=lambda: ask(ask_server.path))
+    t.start()
+    import time as _t
+    _t.sleep(0.6)                                              # the timer fires while we are listening
+    assert ask_server.gate.pending is None and ("say", "Cancelled.") not in ask_server.sounds
+    ask(ask_server.path)                                       # stop listening
+    t.join(5)
+
+
+def test_typed_commands_never_speak(ask_server):
+    linkone.request({"cmd": "say", "text": "turn the volume down"}, ask_server.path, timeout=10)
+    linkone.request({"cmd": "call", "tool": "poweroff", "args": {}}, ask_server.path)
+    settle()
+    assert ask_server.sounds == []
+
+
+@pytest.mark.parametrize("pending,want", [
+    (("suspend", {}, 0), "Suspend? Press the key again to confirm."),
+    (("reboot", {}, 0), "Restart? Press the key again to confirm."),
+    (("macro", {"name": "backup"}, 0), "Run backup? Press the key again to confirm."),
+])
+def test_question_wording(pending, want):
+    assert daemon.question(pending) == want

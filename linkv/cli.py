@@ -1,4 +1,4 @@
-"""Command line: doctor, version, daemon, call, say, ask, confirm, cancel, hotkey."""
+"""Command line: doctor, version, daemon, call, say, ask, confirm, cancel, hotkey, speak."""
 
 import argparse
 import json
@@ -6,8 +6,9 @@ import os
 import re
 import stat
 import sys
+import time
 
-from . import CONTRACT, MIN_LINKONE, __version__, daemon, hotkey, linkone
+from . import CONTRACT, MIN_LINKONE, __version__, daemon, hotkey, linkone, tts
 
 # Each check returns (name, level, message). level: ok | warn | FAIL.
 # Only FAIL makes doctor exit 1: linkONE problems are just warnings (linkV works without it).
@@ -84,6 +85,26 @@ def ask_daemon(req, why=False):
     return 0 if reply.get("ok") else 1
 
 
+def speak(text, speaker=None):
+    """Say text here, without the daemon: checks the voice and the speakers. Exit 1 if it cannot."""
+    for need in (tts.PIPER_PY, tts.VOICE):
+        if not os.path.exists(need):
+            print(f"speech output not installed: {need} is missing (see README, Unit 5)", file=sys.stderr)
+            return 1
+    problems = []
+    sp = speaker or tts.Speaker(log=problems.append)
+    sp.say(text)
+    for _ in range(600):                           # wait until it has been said, at most 30 s
+        if not sp.playing():
+            break
+        time.sleep(0.05)
+    sp.stop()
+    if problems:
+        print(problems[0], file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="linkv", description="linkV voice assistant")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -92,6 +113,7 @@ def main(argv=None):
     sub.add_parser("version", help="print versions")
     d = sub.add_parser("daemon", help="run the daemon in this terminal (Ctrl+C stops it)")
     d.add_argument("--live", action="store_true", help="really act (default: print what it would do)")
+    d.add_argument("--quiet", action="store_true", help="no speech and no beeps (notifications only)")
     c = sub.add_parser("call", help="ask the daemon to run a tool, e.g. linkv call volume action=down")
     c.add_argument("tool")
     c.add_argument("args", nargs="*", help="key=value pairs")
@@ -102,13 +124,15 @@ def main(argv=None):
     a.add_argument("--why", action="store_true", help="also show what was heard, by which tier, how fast")
     sub.add_parser("confirm", help="confirm the pending risky action")
     sub.add_parser("cancel", help="cancel the pending risky action")
+    k = sub.add_parser("speak", help='check the voice and speakers, e.g. linkv speak "hello"')
+    k.add_argument("text", nargs="+")
     h = sub.add_parser("hotkey", help=f"the GNOME shortcut ({hotkey.KEY_LABEL}) that runs `linkv ask`")
     h.add_argument("action", choices=["show", "install", "remove"])
     args = parser.parse_args(argv)
     if args.command == "doctor":
         return run_doctor(args.json)
     if args.command == "daemon":
-        daemon.main(live=args.live)
+        daemon.main(live=args.live, quiet=args.quiet)
         return 0
     if args.command == "call":
         return ask_daemon({"cmd": "call", "tool": args.tool, "args": parse_args(args.args)})
@@ -116,6 +140,8 @@ def main(argv=None):
         return ask_daemon({"cmd": "say", "text": " ".join(args.text)}, why=args.why)
     if args.command == "ask":
         return ask_daemon({"cmd": "ask", "why": args.why}, why=args.why)
+    if args.command == "speak":
+        return speak(" ".join(args.text))
     if args.command == "hotkey":
         return hotkey.main(args.action)
     if args.command in ("confirm", "cancel"):
