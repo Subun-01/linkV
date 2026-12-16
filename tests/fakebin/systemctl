@@ -1,0 +1,3 @@
+#!/bin/sh
+# FAKE systemctl for the end-to-end tests: NOT the real one. Records its arguments, changes nothing.
+echo "systemctl $*" >> "$FAKEBIN_LOG"

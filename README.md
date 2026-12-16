@@ -4,19 +4,40 @@ A local, free, lightweight voice assistant for an Ubuntu PC. It sits next to
 [linkONE](../linkONE) (the phone remote control) and depends on it in one direction only:
 linkV may read linkONE's status; linkONE never knows linkV exists and is never modified.
 
-**Status: Unit 5** (tools, policy gate, daemon, router with rules + local LLM, microphone +
-whisper speech recognition, Ctrl+Alt+Space hotkey, spoken replies with Piper, beeps, spoken
-confirmation). Plan: `docs/DESIGN.md`. Benchmarks: `docs/UNIT1-REPORT.md`.
+**Status: Unit 6, the MVP** (v0.6.0): press Ctrl+Alt+Space, speak, press again; it acts and
+answers out loud. Rules + a local LLM understand you; a policy gate decides; power actions need a
+second key press. Runs as a hardened systemd user service, installed without root.
+Plan: `docs/DESIGN.md`. Threat model: `docs/THREAT-MODEL.md`. Reports: `docs/UNITn-REPORT.md`.
 Link to linkONE: `docs/LINKONE-INTEGRATION.md`.
 
-## Try it
+## Install (Ubuntu, GNOME on Wayland, NVIDIA GPU)
+
+```bash
+./install.sh            # user space, safe to run again; ends with `linkv doctor`
+./uninstall.sh          # service + hotkey out; add --purge to delete the ~2.5 GB of models
+```
+
+It never runs sudo. If something is missing it prints the one `sudo apt install ...` line and
+stops. Then: Ctrl+Alt+Space, wait for the rising beep, speak, press again (or pause). Power off,
+suspend and restart ask out loud; press again 1-8 s later to confirm.
+
+```bash
+systemctl --user status linkv        # the service (starts with your desktop session)
+journalctl --user -u linkv -f        # its log: times, tools, results; never what you said
+linkv doctor                         # what is installed and working
+linkv fetch --check                  # verify every download against its SHA-256
+```
+
+To run a development daemon in a terminal instead: `systemctl --user stop linkv`, then `linkv daemon`.
+
+## Develop
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
-linkv doctor            # checks Python, runtime dir, and the linkONE link
 linkv doctor --json
-pytest                  # all tests (fake linkONE, fake runner: nothing real happens)
+pytest                  # all tests: fakes everywhere, a guard refuses real power/lock commands
+LINKV_GPU_TESTS=1 pytest -k real    # opt-in: the real whisper, LLM and Piper (no mic, no sound)
 # mutation tests (gate, router); then: mutmut results
 # ALWAYS in a memory-capped scope: some mutants loop forever and eat RAM (this OOM-killed VS Code once)
 systemd-run --user --scope -p MemoryMax=800M -p MemorySwapMax=0 -p OOMPolicy=continue nice mutmut run --max-children 2 "linkv.policy*"
@@ -76,8 +97,8 @@ argv = ["gnome-terminal"]      # a list, never a shell string
 risk = "safe"                  # default "confirm"
 ```
 
-`linkv doctor` exits 0 when linkONE is missing or old (linkV works without it); 1 only for real
-problems (old Python, no login session).
+`linkv doctor` exits 0 when linkONE is missing or old (linkV works without it); 1 only when
+linkV cannot work (old Python, no login session, no PipeWire tools, no speech recognition).
 
 ## Files
 
@@ -92,11 +113,16 @@ linkv/worker.py      starts/stops llama-server (Qwen) on a Unix socket, memory-c
 linkv/audio.py       microphone (pw-record) -> end of speech -> whisper-cli, all through pipes
 linkv/hotkey.py      adds/removes ONLY our GNOME custom shortcut (gsettings, fixed argv)
 linkv/tts.py         speech out: text -> Piper -> pw-play through pipes; beeps made in code
-linkv/cli.py         doctor | version | daemon | call | say | ask | confirm | cancel | hotkey | speak
+linkv/fetch.py       downloads from models/MANIFEST.toml, SHA-256 checked, safe unpacking
+linkv/cli.py         doctor | version | daemon | call | say | ask | confirm | cancel | hotkey | speak | fetch
 tests/               test_linkv, test_policy, test_tools, test_daemon, test_router, test_worker,
-                     test_audio, test_hotkey, test_tts, test_bench
+                     test_audio, test_hotkey, test_tts, test_fetch, test_service, test_install,
+                     test_e2e (real daemon process, fake programs), test_soak, test_bench
                      FAKES: fake_llama.py, fake_pwrecord.py, fake_whisper.py, fake_piper.py,
-                     fake_pwplay.py (no model, no mic, no sound)
+                     fake_pwplay.py, fakebin/ (no model, no mic, no sound, no power)
+                     conftest.py: refuses real power/lock commands; mutmut OOM safety
+systemd/linkv.service  the user service (hardening; install.sh fills in the path)
+install.sh, uninstall.sh
 bench/               Unit 1 benchmark harness
 docs/                DESIGN.md (plan), LINKONE-INTEGRATION.md (the contract), UNITn-REPORT.md
 models/              MANIFEST.toml (every download pinned by sha256), piper-requirements.txt

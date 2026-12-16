@@ -1,0 +1,3 @@
+#!/bin/sh
+# FAKE loginctl for the end-to-end tests: NOT the real one. Records its arguments, changes nothing.
+echo "loginctl $*" >> "$FAKEBIN_LOG"

@@ -1,0 +1,3 @@
+#!/bin/sh
+# FAKE notify-send for the end-to-end tests: NOT the real one. Records its arguments, changes nothing.
+echo "notify-send $*" >> "$FAKEBIN_LOG"

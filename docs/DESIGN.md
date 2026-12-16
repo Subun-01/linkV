@@ -187,7 +187,7 @@ Minimum linkONE version: **0.6.0**. If linkONE is missing or too old, doctor say
 | **Resource exhaustion** | Model eats all RAM and the desktop freezes | systemd `MemoryMax` on the service (value from Unit 1 measurements; whether memory limits work in your user manager is **[unverified]**), worker idle exit, request timeouts. |
 | **Config tampering** | Edited `macros.toml` | Config directory 0700, file 0600, daemon refuses to start if modes or owner are wrong. |
 
-**Hardening for the systemd user units** (same style as linkONE): `NoNewPrivileges=yes`, `RestrictAddressFamilies=AF_UNIX` (D-Bus and our sockets only), `LockPersonality=yes`, `RestrictRealtime=yes`, `SystemCallArchitectures=native`. `MemoryDenyWriteExecute` is attempted on the daemon but will probably be **omitted for the worker** because CUDA needs executable mappings; Unit 6 tests each option on your machine. No options needing mount namespaces (Ubuntu restricts unprivileged user namespaces).
+**Hardening for the systemd user units** (same style as linkONE): `NoNewPrivileges=yes`, `RestrictAddressFamilies=AF_UNIX` (D-Bus and our sockets only), `LockPersonality=yes`, `RestrictRealtime=yes`, `SystemCallArchitectures=native`. `MemoryDenyWriteExecute` is attempted on the daemon but will probably be **omitted for the worker** because CUDA needs executable mappings; Unit 6 tests each option on your machine. **Result (Unit 6): it works for everything, CUDA included; the full tested set is in `systemd/linkv.service` and docs/UNIT6-REPORT.md.** No options needing mount namespaces (Ubuntu restricts unprivileged user namespaces).
 
 **Whitelist tool table (v1):**
 
@@ -269,7 +269,7 @@ Runtime paths: config `~/.config/linkv/` (0700), models `~/.local/share/linkv/mo
 | **3** | Two-tier router, constrained LLM, worker process with idle exit | Grammar-constrained decoding, process lifecycle, why killing a process frees GPU memory | `v0.3.0` |
 | **4** | Mic capture, VAD, whisper STT, GNOME hotkey, full state machine | PCM and sample rates, VAD, Wayland shortcut limits | `v0.4.0` |
 | **5** | Piper TTS, confirmation flow, earcons, notifications | TTS pipelines, latency budgets, human-in-the-loop safety | `v0.5.0` |
-| **6** | systemd units and hardening, `install.sh`/`uninstall.sh`, e2e and soak tests, threat model, README | Sandboxing options, idempotent installers, release hygiene | `v0.1.0` |
+| **6** | systemd units and hardening, `install.sh`/`uninstall.sh`, e2e and soak tests, threat model, README | Sandboxing options, idempotent installers, release hygiene | `v0.6.0` (planned as v0.1.0; v0.2.0-v0.5.0 already existed) |
 | 7 (optional) | Wake word | Streaming inference, false-accept vs false-reject trade-off | `v0.2.0` |
 | 8 (blocked) | Phone mic stage | WebSocket binary streaming, secure contexts | needs linkONE HTTPS + CR A + CR B |
 
