@@ -142,6 +142,10 @@ def test_cli_call_and_confirm(server, capsys):
     assert server.ran[-1] == ("poweroff", {})
 
 
+def test_doctor_sees_the_running_daemon(server):
+    assert cli.check_daemon() == ("daemon", "ok", "running, DRY-RUN (start with --live to act)")
+
+
 def test_cli_refusal_exits_1(server):
     assert cli.main(["call", "volume", "action=louder"]) == 1
 

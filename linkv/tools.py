@@ -15,8 +15,9 @@ import tomllib
 
 from . import linkone
 
-# Power tools stay dry-run even with --live until Unit 6 (owner's safety rule while developing).
-POWER_LIVE = False
+# Kill switch for suspend/poweroff/reboot. True since Unit 6: they run with --live, and only after
+# the policy gate's confirmation (second key press within 8 s). False = always dry-run.
+POWER_LIVE = True
 STEP = 5                     # volume up/down step, percent
 SINK = "@DEFAULT_AUDIO_SINK@"
 MACRO_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
@@ -85,18 +86,21 @@ def media(args, r):
 
 
 def lock(args, r):
-    r.run(["loginctl", "lock-session"])
+    # "auto" = the caller's session, or else the user's desktop session. Needed because the daemon
+    # runs as a systemd user service, which is NOT inside the desktop session (checked on systemd 259).
+    r.run(["loginctl", "lock-session", "auto"])
     return "Locked."
 
 
 def power(action):
-    """suspend / poweroff / reboot. Dry-run unless POWER_LIVE, whatever --live says."""
+    """suspend / poweroff / reboot via systemd-logind (polkit allows it for the desktop user).
+    Dry-run unless the daemon runs with --live; never at all if POWER_LIVE is switched off."""
     def do(args, r):
         argv = ["systemctl", action]
         if POWER_LIVE:
             r.run(argv)
         else:
-            print("POWER IS DRY-RUN UNTIL UNIT 6, would run:", argv, flush=True)
+            print("POWER_LIVE is off, would run:", argv, flush=True)
         return {"suspend": "Suspending.", "poweroff": "Powering off.", "reboot": "Restarting."}[action]
     return do
 

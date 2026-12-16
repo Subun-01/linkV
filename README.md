@@ -26,7 +26,7 @@ Daemon and tools (Unit 2):
 
 ```bash
 linkv daemon                         # in its own terminal; DRY-RUN: prints what it would do
-linkv daemon --live                  # really acts (power tools stay dry-run until Unit 6)
+linkv daemon --live                  # really acts (power too, after the confirmation)
 linkv call volume action=down        # or: up | set value=30 | mute
 linkv call media action=play_pause   # next | previous
 linkv call lock

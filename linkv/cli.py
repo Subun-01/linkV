@@ -4,11 +4,13 @@ import argparse
 import json
 import os
 import re
+import shutil
 import stat
 import sys
 import time
 
-from . import CONTRACT, MIN_LINKONE, __version__, daemon, hotkey, linkone, tts
+from . import CONTRACT, MIN_LINKONE, __version__, audio, daemon, hotkey, linkone, tts
+from . import worker as W
 
 # Each check returns (name, level, message). level: ok | warn | FAIL.
 # Only FAIL makes doctor exit 1: linkONE problems are just warnings (linkV works without it).
@@ -41,8 +43,74 @@ def check_linkone():
     return ("linkONE", "warn", f"{r.status}: {r.detail}. linkV still works; linkONE voice tools are off")
 
 
+def check_programs():
+    # package names on Ubuntu: pw-record/pw-play pipewire-bin, wpctl wireplumber, notify-send libnotify-bin
+    missing = [p for p in ("pw-record", "pw-play", "wpctl", "notify-send", "systemd-run") if not shutil.which(p)]
+    if missing:
+        return ("programs", "FAIL", f"missing {', '.join(missing)}: sudo apt install pipewire-bin wireplumber libnotify-bin")
+    return ("programs", "ok", "pw-record, pw-play, wpctl, notify-send, systemd-run")
+
+
+def check_files(name, level, paths, ok_text, missing_text):
+    missing = [p for p in paths if not os.path.exists(p)]
+    if missing:
+        return (name, level, f"{missing_text}: {missing[0]} is missing (run ./install.sh)")
+    return (name, "ok", ok_text)
+
+
+def check_whisper():
+    return check_files("speech recognition", "FAIL", [os.path.join(audio.WHISPER_DIR, "whisper-cli"), audio.WHISPER_MODEL],
+                       "whisper.cpp, small.en", "the hotkey cannot understand you")
+
+
+def check_llm():
+    return check_files("LLM", "warn", [os.path.join(W.LLAMA_DIR, "llama-server"), W.CUDART_DIR, W.MODEL],
+                       "llama.cpp (CUDA), Qwen3.5-2B", "only the rules tier works")
+
+
+def check_voice():
+    return check_files("speech output", "warn", [tts.PIPER_PY, tts.VOICE], "Piper, voice en_US-joe-medium",
+                       "replies are shown but not spoken")
+
+
+def check_power(run=hotkey.real_run):
+    """Ask systemd-logind (read-only) whether our user may suspend/power off/reboot without a password."""
+    try:
+        answers = {v: run(["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1",
+                           "org.freedesktop.login1.Manager", f"Can{v}"]).strip() for v in ("Suspend", "PowerOff", "Reboot")}
+    except hotkey.HotkeyError as exc:
+        return ("power", "warn", f"cannot ask logind: {exc}")
+    refused = [v for v, a in answers.items() if a != 's "yes"']
+    if refused:
+        return ("power", "warn", f"logind does not allow {', '.join(refused)} without a password: those voice commands will fail")
+    return ("power", "ok", "suspend, power off and restart allowed (after your confirmation press)")
+
+
+def check_daemon():
+    try:
+        reply = linkone.request({"cmd": "ping"}, path=daemon.socket_path(), timeout=2)
+    except (linkone.LinkOneError, SystemExit):
+        return ("daemon", "warn", "not running: systemctl --user start linkv (or: linkv daemon)")
+    return ("daemon", "ok", "running, " + ("LIVE" if reply.get("live") else "DRY-RUN (start with --live to act)"))
+
+
+def check_hotkey(run=hotkey.real_run):
+    try:
+        entry = hotkey.show(run)
+    except hotkey.HotkeyError as exc:
+        return ("hotkey", "warn", f"cannot read GNOME settings: {exc}")
+    if not entry:
+        return ("hotkey", "warn", "not installed: linkv hotkey install")
+    return ("hotkey", "ok", f"{hotkey.KEY_LABEL} -> {entry['command']}")
+
+
+# The order is the order printed. Only FAIL makes doctor exit 1.
+CHECKS = [check_python, check_runtime_dir, check_programs, check_whisper, check_llm, check_voice,
+          check_power, check_daemon, check_hotkey, check_linkone]
+
+
 def run_doctor(as_json):
-    checks = [check_python(), check_runtime_dir(), check_linkone()]
+    checks = [check() for check in CHECKS]
     failed = any(level == "FAIL" for _, level, _ in checks)
     if as_json:
         print(json.dumps({"version": __version__, "contract": CONTRACT, "ok": not failed,

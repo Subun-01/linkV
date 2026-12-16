@@ -52,24 +52,24 @@ def test_media_without_player():
 def test_lock_argv():
     r = FakeRunner()
     call("lock", {}, r)
-    assert r.calls == [["loginctl", "lock-session"]]
+    assert r.calls == [["loginctl", "lock-session", "auto"]]
 
 
 @pytest.mark.parametrize("tool", ["suspend", "poweroff", "reboot"])
-def test_power_never_runs_while_power_live_is_off(tool, capsys):
-    """Owner's rule for Units 2 to 5: even a LIVE runner must not get a power command."""
-    assert T.POWER_LIVE is False
+def test_power_kill_switch_off_means_never(tool, capsys, monkeypatch):
+    monkeypatch.setattr(T, "POWER_LIVE", False)
     r = FakeRunner()
     call(tool, {}, r)
     assert r.calls == []
-    assert "DRY-RUN" in capsys.readouterr().out
+    assert "POWER_LIVE is off" in capsys.readouterr().out
 
 
-def test_power_argv_when_enabled(monkeypatch):
-    monkeypatch.setattr(T, "POWER_LIVE", True)
-    r = FakeRunner()
-    call("suspend", {}, r)
-    assert r.calls == [["systemctl", "suspend"]]
+@pytest.mark.parametrize("tool", ["suspend", "poweroff", "reboot"])
+def test_power_argv(tool):
+    assert T.POWER_LIVE is True                            # live since Unit 6 (behind confirm)
+    r = FakeRunner()                                       # FAKE: records, runs nothing
+    call(tool, {}, r)
+    assert r.calls == [["systemctl", tool]]
 
 
 def test_chat_only_echoes_text():
@@ -169,7 +169,8 @@ def test_macro_tool_spawns_resolved_argv(tmp_path, monkeypatch):
     (False, "volume", {"action": "up"}, True),
     (True, "volume", {"action": "up"}, False),
     (False, "system_status", {"what": "ram"}, False),      # read-only: it really happened
-    (True, "poweroff", {}, True),                           # power is locked to dry-run even when live
+    (True, "poweroff", {}, False),                          # FAKE runner: nothing really runs
+    (False, "poweroff", {}, True),
     (False, "chat", {"reply": "Hi."}, False),
 ])
 def test_dry_run_label(live, tool, args, dry):
@@ -177,3 +178,23 @@ def test_dry_run_label(live, tool, args, dry):
     r.live = live
     text = T.make_execute(r)(tool, args)
     assert text.startswith("[dry-run] ") is dry
+
+
+def test_power_kill_switch_off_is_labelled_dry_run(monkeypatch):
+    monkeypatch.setattr(T, "POWER_LIVE", False)
+    r = FakeRunner()
+    r.live = True
+    assert T.make_execute(r)("poweroff", {}) == "[dry-run] Powering off." and r.calls == []
+
+
+def test_the_test_suite_cannot_power_off_this_pc():
+    """tests/conftest.py refuses real power/lock/logout commands. --dry-run: harmless even if it failed."""
+    import subprocess
+    with pytest.raises(AssertionError, match="REAL POWER"):
+        subprocess.run(["systemctl", "--dry-run", "poweroff"])
+    with pytest.raises(AssertionError, match="REAL POWER"):
+        T.Runner(live=True).run(["/usr/bin/systemctl", "--dry-run", "reboot"])
+    for argv in (["shutdown", "--help"], ["loginctl", "--help", "lock-session"], ["gnome-session-quit", "--help"]):
+        with pytest.raises(AssertionError, match="REAL POWER"):
+            subprocess.run(argv)
+    assert subprocess.run(["busctl", "--version"], capture_output=True).returncode == 0   # others still run

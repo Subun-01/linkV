@@ -263,24 +263,92 @@ def test_parse_version():
 
 
 # ---- `linkv doctor` ---------------------------------------------------------------------------
-def test_doctor_ok(fake, runtime, capsys):
+@pytest.fixture
+def base_checks(monkeypatch):
+    """Only the checks that do not depend on what is installed on this PC."""
+    monkeypatch.setattr(cli, "CHECKS", [cli.check_python, cli.check_runtime_dir, cli.check_linkone])
+
+
+def test_doctor_ok(fake, runtime, capsys, base_checks):
     fake()
     assert cli.main(["doctor"]) == 0
     assert "linkONE 0.13.1 is running" in capsys.readouterr().out
 
 
-def test_doctor_without_linkone_still_exits_0(runtime, capsys):
+def test_doctor_without_linkone_still_exits_0(runtime, capsys, base_checks):
     assert cli.main(["doctor"]) == 0                # linkONE missing is a warning, not a failure
     assert "warn" in capsys.readouterr().out
 
 
-def test_doctor_fails_without_login_session(monkeypatch, capsys):
+def test_doctor_fails_without_login_session(monkeypatch, capsys, base_checks):
     monkeypatch.delenv("XDG_RUNTIME_DIR")
     assert cli.main(["doctor"]) == 1
 
 
-def test_doctor_json(fake, runtime, capsys):
+def test_doctor_json(fake, runtime, capsys, base_checks):
     fake()
     assert cli.main(["doctor", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["ok"] is True and [c["name"] for c in out["checks"]] == ["python", "runtime dir", "linkONE"]
+
+
+def test_doctor_lists_every_part():
+    assert [c.__name__ for c in cli.CHECKS] == [
+        "check_python", "check_runtime_dir", "check_programs", "check_whisper", "check_llm", "check_voice",
+        "check_power", "check_daemon", "check_hotkey", "check_linkone"]
+
+
+def test_missing_whisper_fails_but_missing_llm_or_voice_only_warns(monkeypatch, tmp_path):
+    from linkv import audio, tts
+    from linkv import worker as W
+    monkeypatch.setattr(audio, "WHISPER_DIR", str(tmp_path))
+    monkeypatch.setattr(W, "LLAMA_DIR", str(tmp_path))
+    monkeypatch.setattr(tts, "PIPER_PY", str(tmp_path / "python"))
+    name, level, msg = cli.check_whisper()
+    assert level == "FAIL" and msg.startswith("the hotkey cannot understand you: ") and "whisper-cli is missing" in msg
+    assert cli.check_llm()[1] == "warn" and "only the rules tier works" in cli.check_llm()[2]
+    assert cli.check_voice()[1] == "warn" and "not spoken" in cli.check_voice()[2]
+
+
+def test_files_all_present_is_ok(tmp_path):
+    (tmp_path / "a").write_text("x")
+    assert cli.check_files("x", "FAIL", [str(tmp_path / "a")], "fine", "bad") == ("x", "ok", "fine")
+    assert cli.check_files("x", "FAIL", [str(tmp_path / "a"), str(tmp_path / "b")], "fine", "bad")[1] == "FAIL"
+
+
+def test_missing_programs_fail(monkeypatch):
+    monkeypatch.setattr(cli.shutil, "which", lambda p: None if p == "pw-record" else "/usr/bin/" + p)
+    name, level, msg = cli.check_programs()
+    assert level == "FAIL" and msg.startswith("missing pw-record:") and "sudo apt install" in msg
+
+
+@pytest.mark.parametrize("answers,level", [
+    ({"CanSuspend": 's "yes"\n', "CanPowerOff": 's "yes"\n', "CanReboot": 's "yes"\n'}, "ok"),
+    ({"CanSuspend": 's "yes"\n', "CanPowerOff": 's "challenge"\n', "CanReboot": 's "yes"\n'}, "warn"),
+])
+def test_power_check_asks_logind_read_only(answers, level):
+    seen = []
+
+    def fake_busctl(argv):
+        seen.append(argv)
+        return answers[argv[-1]]
+    name, got, msg = cli.check_power(fake_busctl)
+    assert got == level and all(a[:2] == ["busctl", "call"] and a[-1].startswith("Can") for a in seen)
+    if level == "warn":
+        assert "PowerOff" in msg and "Suspend" not in msg
+
+
+def test_power_check_survives_no_logind():
+    def broken(argv):
+        raise cli.hotkey.HotkeyError("busctl could not run")
+    assert cli.check_power(broken)[1] == "warn"
+
+
+def test_daemon_check(runtime):
+    assert cli.check_daemon()[1] == "warn"                  # nobody listening in this temp runtime dir
+
+
+def test_hotkey_check():
+    def none(argv):
+        return "@as []\n"
+    assert cli.check_hotkey(none) == ("hotkey", "warn", "not installed: linkv hotkey install")

@@ -307,7 +307,7 @@ def main(live=False, quiet=False):
         stop = asyncio.Event()
         for sig in (signal.SIGINT, signal.SIGTERM):
             asyncio.get_running_loop().add_signal_handler(sig, stop.set)
-        log(f"linkv daemon listening on {path} ({'LIVE' if live else 'DRY-RUN'}; power stays dry-run until Unit 6)"
+        log(f"linkv daemon listening on {path} ({'LIVE' if live else 'DRY-RUN'})"
             f"{'; quiet: no speech, no beeps' if quiet else ''}")
         async def idle_loop():                     # stop the LLM worker after IDLE_S without questions
             while True:
