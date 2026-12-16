@@ -1,4 +1,4 @@
-"""Command line: `linkv doctor [--json]` and `linkv version`."""
+"""Command line: doctor, version, daemon, call, say, ask, confirm, cancel, hotkey."""
 
 import argparse
 import json
@@ -7,7 +7,7 @@ import re
 import stat
 import sys
 
-from . import CONTRACT, MIN_LINKONE, __version__, daemon, linkone
+from . import CONTRACT, MIN_LINKONE, __version__, daemon, hotkey, linkone
 
 # Each check returns (name, level, message). level: ok | warn | FAIL.
 # Only FAIL makes doctor exit 1: linkONE problems are just warnings (linkV works without it).
@@ -66,13 +66,19 @@ def parse_args(pairs):
 
 def ask_daemon(req, why=False):
     """Send one request to the linkv daemon and print the answer. Exit 0 ok, 1 refused, 2 no daemon."""
+    # say may wait for the LLM to load (cold start, a few s) plus its 8 s answer limit;
+    # ask adds up to 8 s of listening and 15 s of whisper on top
+    timeout = {"say": 30, "ask": 60}.get(req["cmd"], 2)
     try:
-        # say may wait for the LLM to load (cold start, a few s) plus its 8 s answer limit
-        reply = linkone.request(req, path=daemon.socket_path(), timeout=30 if req["cmd"] == "say" else 2)
+        reply = linkone.request(req, path=daemon.socket_path(), timeout=timeout)
     except linkone.LinkOneError as exc:
         print(f"linkv daemon not reachable ({exc}). Start it: linkv daemon", file=sys.stderr)
+        if req["cmd"] == "ask":                    # pressed from a hotkey: there is no terminal to read
+            daemon.notify("linkV is not running. Start it with: linkv daemon")
         return 2
     print(reply.get("text") or reply.get("error") or json.dumps(reply))
+    if why and "heard" in reply:
+        print(f"  (heard: {reply['heard']!r} in {reply['heard_ms']} ms)")
     if why and "tier" in reply:
         print(f"  (understood by {reply['tier']} in {reply['ms']} ms)")
     return 0 if reply.get("ok") else 1
@@ -92,8 +98,12 @@ def main(argv=None):
     y = sub.add_parser("say", help='type what you would say, e.g. linkv say "turn the volume down"')
     y.add_argument("text", nargs="+")
     y.add_argument("--why", action="store_true", help="show which tier understood it and how fast")
+    a = sub.add_parser("ask", help="the hotkey: listen, or stop listening, or confirm (see README)")
+    a.add_argument("--why", action="store_true", help="also show what was heard, by which tier, how fast")
     sub.add_parser("confirm", help="confirm the pending risky action")
     sub.add_parser("cancel", help="cancel the pending risky action")
+    h = sub.add_parser("hotkey", help=f"the GNOME shortcut ({hotkey.KEY_LABEL}) that runs `linkv ask`")
+    h.add_argument("action", choices=["show", "install", "remove"])
     args = parser.parse_args(argv)
     if args.command == "doctor":
         return run_doctor(args.json)
@@ -104,6 +114,10 @@ def main(argv=None):
         return ask_daemon({"cmd": "call", "tool": args.tool, "args": parse_args(args.args)})
     if args.command == "say":
         return ask_daemon({"cmd": "say", "text": " ".join(args.text)}, why=args.why)
+    if args.command == "ask":
+        return ask_daemon({"cmd": "ask", "why": args.why}, why=args.why)
+    if args.command == "hotkey":
+        return hotkey.main(args.action)
     if args.command in ("confirm", "cancel"):
         return ask_daemon({"cmd": args.command})
     print(f"linkV {__version__} ({CONTRACT})")
