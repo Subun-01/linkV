@@ -31,7 +31,7 @@ It sits next to **linkONE** (`../linkONE`, a separate finished project with its 
 - Decisions: name linkV, PC mic first, hotkey first, English only, Piper TTS via adapter (separate process, GPL upstream), v1 = D-Bus actions + macros + system status + chat.
 
 ## Machine
-i5-1240P (16 threads); **7.0 GiB RAM, about 2 GiB available** (the scarce resource); RTX 2050 4 GiB VRAM free (driver 595.112.07, CUDA 13.2); Intel Iris Xe; 401 GB disk free.
+i5-1240P (16 threads); **7.0 GiB RAM, about 2 GiB available** (the scarce resource); RTX 2050 4 GiB VRAM free (driver 595.112.07, CUDA 13.2; Vulkan device 1, Intel iGPU is device 0); Intel Iris Xe; 401 GB disk free.
 
 ## Engineering rules
 - Python 3.11+, stdlib first, few dependencies, check licences (owner will publish open source; licence for linkV itself is undecided).
@@ -41,4 +41,4 @@ i5-1240P (16 threads); **7.0 GiB RAM, about 2 GiB available** (the scarce resour
 - Keep the FAKE linkONE in `tests/test_linkv.py` labelled FAKE and matching the real reply shape; keep `docs/LINKONE-INTEGRATION.md` current.
 
 ## Status
-Unit 0 (`linkv doctor`, linkONE client, FAKE linkONE, tests) delivered, simplified to 3 source files + 1 test file, verified on the real PC against linkONE 0.13.1 (44 tests pass). Unit 1 (benchmarks) IN PROGRESS: tools in ~/.local/share/linkv (llama.cpp b13346 Vulkan + CUDA 12.8 prebuilt, whisper.cpp v1.9.6 CPU build, models pinned in models/MANIFEST.toml), harness in bench/ (measure, run_llm, run_stt, fetch, record.sh), 56 tests. Benchmarks done (see docs/UNIT1-REPORT.md): LLM Qwen3.5-2B (CUDA), whisper choice open (GPU whisper untested), MemoryMax works. Remaining: owner decisions in that report, optional experiments, then tag v0.1.0-bench. Roadmap: 2 tool registry and policy, 3 router and worker, 4 mic and STT and hotkey, 5 TTS and confirmation, 6 install/hardening/e2e/v0.1.0, 7 optional wake word, 8 phone mic (blocked on linkONE HTTPS plus change requests A and B).
+Unit 0 (`linkv doctor`, linkONE client, FAKE linkONE, tests) delivered, simplified to 3 source files + 1 test file, verified on the real PC against linkONE 0.13.1 (44 tests pass). Unit 1 (benchmarks) DONE, see docs/UNIT1-REPORT.md: whisper small.en on GPU (whisper.cpp v1.9.6 Vulkan build, `-dev 1` = RTX 2050), Qwen3.5-2B Q4_K_M on llama.cpp b13346 CUDA 12.8 (`--device CUDA0`), prompt v2, grammar always on, fuzzy rules tier needed, worker MemoryMax about 2.5G (MemoryMax works). End to end on the owner's voice: 78% tool accuracy. Tools in ~/.local/share/linkv, harness in bench/. Dev-only root step done: libvulkan-dev glslc spirv-headers. Roadmap: 2 tool registry and policy, 3 router and worker, 4 mic and STT and hotkey, 5 TTS and confirmation, 6 install/hardening/e2e/v0.1.0, 7 optional wake word, 8 phone mic (blocked on linkONE HTTPS plus change requests A and B).

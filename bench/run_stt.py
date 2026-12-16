@@ -17,7 +17,10 @@ import measure  # noqa: E402
 
 HOME = os.path.expanduser("~/.local/share/linkv")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLI = os.path.join(HOME, "src/whisper/tree/build/bin/whisper-cli")
+# Two builds of the same whisper.cpp: plain CPU, and Vulkan (GPU). Picked with --build.
+BUILDS = {"cpu": os.path.join(HOME, "src/whisper/tree/build/bin/whisper-cli"),
+          "vulkan": os.path.join(HOME, "src/whisper/tree/build-vulkan/bin/whisper-cli")}
+CLI = BUILDS["cpu"]
 ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
 TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
 
@@ -59,11 +62,11 @@ def wav_seconds(path):
         return w.getnframes() / w.getframerate()
 
 
-def transcribe(model, wav, threads):
+def transcribe(model, wav, threads, extra=()):
     """Run whisper-cli once. Returns (text, seconds, memory dict)."""
     import time
     t = time.monotonic()
-    p = subprocess.Popen([CLI, "-m", model, "-f", wav, "-nt", "-np", "-t", str(threads), "-l", "en"],
+    p = subprocess.Popen([CLI, "-m", model, "-f", wav, "-nt", "-np", "-t", str(threads), "-l", "en", *extra],
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                          env=dict(os.environ, LD_LIBRARY_PATH=os.path.dirname(CLI)))
     with measure.Sampler(p.pid) as s:
@@ -76,7 +79,12 @@ def main():
     ap.add_argument("model")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--extra", default="", help="more whisper-cli flags, e.g. '-ac 512 -bs 1 -bo 1'")
+    ap.add_argument("--tag", default="", help="suffix for the results file name")
+    ap.add_argument("--build", default="cpu", choices=list(BUILDS))
     a = ap.parse_args()
+    global CLI
+    CLI = BUILDS[a.build]
     model = a.model if os.path.isabs(a.model) else os.path.join(HOME, "models", a.model)
     data = json.load(open(os.path.join(ROOT, "bench", "utterances.json")))
     refs = {u["id"]: u["text"] for u in data["utterances"] + data["stt_only"]}
@@ -90,24 +98,26 @@ def main():
             continue
         secs, mems, text = [], [], ""
         for _ in range(a.runs):
-            text, s, mem = transcribe(model, wav, a.threads)
+            text, s, mem = transcribe(model, wav, a.threads, a.extra.split())
             secs.append(s)
             mems.append(mem)
         dur = wav_seconds(wav)
         med = measure.median_spread(secs)[0]
         rows.append({"id": uid, "ref": ref, "hyp": text, "wer": wer(ref, text), "audio_s": round(dur, 2),
-                     "median_s": round(med, 2), "rtf": round(med / dur, 2), "peak_pss_mb": max(m["peak_pss_mb"] for m in mems)})
+                     "median_s": round(med, 2), "rtf": round(med / dur, 2), "peak_pss_mb": max(m["peak_pss_mb"] for m in mems),
+                     "peak_vram_mb": max(m["peak_vram_delta_mb"] for m in mems)})
     if not rows:
         sys.exit("no WAV files found in bench/wavs/ (record them first: bench/record.sh)")
     avg_wer = 100 * sum(r["wer"] for r in rows) / len(rows)
     lat = measure.median_spread([r["median_s"] for r in rows])
-    res = {"model": os.path.basename(model), "n": len(rows), "avg_wer_pct": round(avg_wer, 1), "latency_s": lat,
-           "peak_pss_mb": max(r["peak_pss_mb"] for r in rows), "load_before": before, "rows": rows}
-    out = os.path.join(ROOT, "bench", "results", f"stt-{os.path.splitext(res['model'])[0]}.json")
+    res = {"model": os.path.basename(model), "build": a.build, "extra": a.extra, "threads": a.threads, "n": len(rows), "avg_wer_pct": round(avg_wer, 1), "latency_s": lat,
+           "peak_pss_mb": max(r["peak_pss_mb"] for r in rows),
+           "peak_vram_mb": max(r["peak_vram_mb"] for r in rows), "load_before": before, "rows": rows}
+    out = os.path.join(ROOT, "bench", "results", f"stt-{os.path.splitext(res['model'])[0]}{a.tag}.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     json.dump(res, open(out, "w"), indent=1)
     print(f"{res['model']}: {len(rows)} clips, WER {avg_wer:.1f}%, latency median {lat[0]:.2f}s "
-          f"(min {lat[1]:.2f}, max {lat[2]:.2f}), peak PSS {res['peak_pss_mb']} MB, swapping-before={before['swapping']}")
+          f"(min {lat[1]:.2f}, max {lat[2]:.2f}), peak PSS {res['peak_pss_mb']} MB, VRAM {res['peak_vram_mb']} MB, swapping-before={before['swapping']}")
     for r in sorted(rows, key=lambda r: -r["wer"])[:5]:
         print(f"  worst: wer {r['wer']:.2f}  ref={r['ref']!r}  heard={r['hyp']!r}")
     print("saved", out)

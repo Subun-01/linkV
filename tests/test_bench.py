@@ -98,3 +98,22 @@ def test_sampler_sees_memory_growth():
         time.sleep(0.15)
     assert s.result()["peak_pss_mb"] >= 140
     del blob
+
+
+# ---- prompt v2 (few-shot) --------------------------------------------------------------------
+def test_v2_examples_are_valid_and_not_test_items():
+    """Showing the model a test sentence as an example would inflate its score (data leak)."""
+    data = json.load(open(os.path.join(ROOT, "bench", "utterances.json")))
+    tests = {u["text"].lower() for u in data["utterances"]}
+    for user, reply in run_llm.EXAMPLES:
+        assert user.lower() not in tests, user
+        assert run_llm.is_valid(json.loads(reply)), reply
+
+
+def test_messages_v1_and_v2(monkeypatch):
+    monkeypatch.setattr(run_llm, "PROMPT", "v1")
+    assert [m["role"] for m in run_llm.messages("x")] == ["system", "user"]
+    monkeypatch.setattr(run_llm, "PROMPT", "v2")
+    m = run_llm.messages("lock it")
+    assert m[0]["content"] == run_llm.SYSTEM_V2 and m[-1] == {"role": "user", "content": "lock it"}
+    assert len(m) == 2 + 2 * len(run_llm.EXAMPLES)

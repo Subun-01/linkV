@@ -14,3 +14,6 @@ dist/
 # your recorded voice never goes in git
 bench/wavs/
 *.wav
+# transcripts of your voice stay local (numbers are in docs/UNIT1-REPORT.md)
+bench/results/stt-*.json
+bench/results/*-e2e.json
