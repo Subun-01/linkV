@@ -64,14 +64,17 @@ def parse_args(pairs):
     return out
 
 
-def ask_daemon(req):
+def ask_daemon(req, why=False):
     """Send one request to the linkv daemon and print the answer. Exit 0 ok, 1 refused, 2 no daemon."""
     try:
-        reply = linkone.request(req, path=daemon.socket_path())
+        # say may wait for the LLM to load (cold start, a few s) plus its 8 s answer limit
+        reply = linkone.request(req, path=daemon.socket_path(), timeout=30 if req["cmd"] == "say" else 2)
     except linkone.LinkOneError as exc:
         print(f"linkv daemon not reachable ({exc}). Start it: linkv daemon", file=sys.stderr)
         return 2
     print(reply.get("text") or reply.get("error") or json.dumps(reply))
+    if why and "tier" in reply:
+        print(f"  (understood by {reply['tier']} in {reply['ms']} ms)")
     return 0 if reply.get("ok") else 1
 
 
@@ -86,6 +89,9 @@ def main(argv=None):
     c = sub.add_parser("call", help="ask the daemon to run a tool, e.g. linkv call volume action=down")
     c.add_argument("tool")
     c.add_argument("args", nargs="*", help="key=value pairs")
+    y = sub.add_parser("say", help='type what you would say, e.g. linkv say "turn the volume down"')
+    y.add_argument("text", nargs="+")
+    y.add_argument("--why", action="store_true", help="show which tier understood it and how fast")
     sub.add_parser("confirm", help="confirm the pending risky action")
     sub.add_parser("cancel", help="cancel the pending risky action")
     args = parser.parse_args(argv)
@@ -96,6 +102,8 @@ def main(argv=None):
         return 0
     if args.command == "call":
         return ask_daemon({"cmd": "call", "tool": args.tool, "args": parse_args(args.args)})
+    if args.command == "say":
+        return ask_daemon({"cmd": "say", "text": " ".join(args.text)}, why=args.why)
     if args.command in ("confirm", "cancel"):
         return ask_daemon({"cmd": args.command})
     print(f"linkV {__version__} ({CONTRACT})")

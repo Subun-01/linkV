@@ -2,6 +2,7 @@
 
 Protocol (same as linkONE's control socket): connect, send ONE JSON line, read ONE JSON line.
   {"cmd":"call","tool":"volume","args":{"action":"down"}}   -> the gate's reply
+  {"cmd":"say","text":"turn the volume down"}              -> router, then the gate's reply (+ tier, ms)
   {"cmd":"confirm"} / {"cmd":"cancel"}                     -> the gate's reply
   {"cmd":"ping"}                                            -> {"ok":true,"live":..,"pending":..}
 Only our own user can connect: socket 0600 in a 0700 dir, and the kernel tells us the
@@ -15,9 +16,11 @@ import signal
 import socket
 import struct
 import sys
+import time
 
-from . import policy
+from . import policy, router
 from . import tools as T
+from . import worker as W
 
 MAX_REQUEST = 4096
 
@@ -55,13 +58,42 @@ def handle(gate, req, live=False):
     return {"ok": False, "error": "unknown command"}
 
 
+def understand(text, ask_llm, macros):
+    """Sentence -> {"call", "tier", "ms"}. Slow (the LLM), so it runs OUTSIDE the gate's lock."""
+    try:
+        names = set(macros())
+    except T.ToolError:
+        names = set()                              # broken macro file: just no macro names
+    t0 = time.monotonic()
+    call, tier = router.route(text, ask_llm, names)
+    return {"call": call, "tier": tier, "ms": round((time.monotonic() - t0) * 1000, 1)}
+
+
+def act(gate, u):
+    """The router's proposal -> the gate (fast, under the lock). Logs tier and result, never the sentence."""
+    call = u["call"]
+    if call is None:
+        reply = {"ok": False, "error": "Sorry, I didn't get that." if u["tier"] != "failed"
+                 else "Sorry, I couldn't understand that right now."}
+    else:
+        reply = gate.submit(call["tool"], call["args"])
+    reply.update(tier=u["tier"], ms=u["ms"])
+    tool = call["tool"] if call else "-"
+    log(f"say via {u['tier']} ({u['ms']} ms) -> {tool} -> {reply.get('status') or 'refused: ' + reply.get('error', '')}")
+    return reply
+
+
+def no_llm(messages, schema):
+    raise W.WorkerError("no LLM in this daemon")
+
+
 def _peer_uid(writer):
     sock = writer.get_extra_info("socket")
     creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
     return struct.unpack("3i", creds)[1]
 
 
-async def start(gate, path, live=False):
+async def start(gate, path, live=False, ask_llm=no_llm):
     """Prepare the private dir, refuse to run twice, bind the socket. Returns the asyncio server."""
     folder = os.path.dirname(path)
     os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -78,6 +110,7 @@ async def start(gate, path, live=False):
         finally:
             probe.close()
     lock = asyncio.Lock()                          # one request at a time: the gate is not thread-safe
+    say_lock = asyncio.Lock()                      # one sentence at a time through the router
 
     async def client(reader, writer):
         try:
@@ -91,8 +124,14 @@ async def start(gate, path, live=False):
             except (ValueError, asyncio.TimeoutError):   # too long, not JSON, too slow
                 reply = {"ok": False, "error": "bad request"}
             else:
-                async with lock:                   # executors may block (subprocess): use a thread
-                    reply = await asyncio.to_thread(handle, gate, req, live)
+                if isinstance(req, dict) and req.get("cmd") == "say":
+                    async with say_lock:           # understanding: slow, but does not hold the gate
+                        u = await asyncio.to_thread(understand, req.get("text"), ask_llm, gate.macros)
+                    async with lock:
+                        reply = await asyncio.to_thread(act, gate, u)
+                else:
+                    async with lock:               # executors may block (subprocess): use a thread
+                        reply = await asyncio.to_thread(handle, gate, req, live)
             writer.write(json.dumps(reply).encode() + b"\n")
             await writer.drain()
         except (ConnectionError, OSError):
@@ -113,11 +152,12 @@ def main(live=False):
     runner = T.Runner(live=live)
     gate = policy.Gate(T.make_execute(runner))
     path = socket_path()
+    worker = W.Worker(os.path.join(os.path.dirname(path), "llm.sock"))
     started = False                                # only remove the socket if WE made it
 
     async def run():
         nonlocal started
-        server = await start(gate, path, live)
+        server = await start(gate, path, live, ask_llm=worker.ask)
         started = True
         # Stop cleanly on Ctrl+C (SIGINT) AND on SIGTERM (what systemd and `kill` send).
         # Set explicitly: a program started in the background by a script inherits
@@ -126,8 +166,16 @@ def main(live=False):
         for sig in (signal.SIGINT, signal.SIGTERM):
             asyncio.get_running_loop().add_signal_handler(sig, stop.set)
         log(f"linkv daemon listening on {path} ({'LIVE' if live else 'DRY-RUN'}; power stays dry-run until Unit 6)")
+        async def idle_loop():                     # stop the LLM worker after IDLE_S without questions
+            while True:
+                await asyncio.sleep(5)
+                if await asyncio.to_thread(worker.idle_check):
+                    log("LLM worker stopped (idle): GPU memory freed")
+        idle = asyncio.create_task(idle_loop())
         async with server:
             await stop.wait()
+        idle.cancel()
+        await asyncio.to_thread(worker.stop)
         log("stopped")
 
     try:

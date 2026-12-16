@@ -87,7 +87,7 @@ def _media(t):
     if re.fullmatch(r"(pause|unpause|resume|play)( (the|this))?( (music|song|track|video|playback))?", t) \
             or re.fullmatch(r"(stop|pause|resume) (the |this )?(music|song|track|video|playback)", t):
         return {"action": "play_pause"}
-    if re.search(r"\b(next|skip)\b( (this|the|to the))?( (song|track))\b", t) or t in ("next", "next track", "skip"):
+    if re.search(r"\b(next|skip)\b( (this|the|to the))?( (song|track))\b", t) or t in ("next", "skip"):
         return {"action": "next"}
     if re.search(r"\b(previous|last)\b (song|track)\b|\bgo back (one|a) (song|track)\b", t):
         return {"action": "previous"}
@@ -97,7 +97,7 @@ def _media(t):
 def _lock(t):
     if QUESTION.match(t):
         return None
-    if re.fullmatch(r"lock( (it|up|the screen|my screen|the " + DEVICE + r"|my " + DEVICE + r"|up the " + DEVICE + r"))?", t) \
+    if re.fullmatch(r"lock( up( the " + DEVICE + r")?)?", t) \
             or re.search(r"\block (the |my )?(screen|" + DEVICE + r")\b", t) or re.search(r"\block it$", t):
         return {}
     return None
