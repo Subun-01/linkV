@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = []          # Unit 0 needs only the standard library
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "mutmut>=3"]
 
 [project.scripts]
 linkv = "linkv.cli:main"
@@ -22,3 +22,11 @@ packages = ["linkv"]
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-q"
+
+# Mutation testing (Unit 2+): `mutmut run`, then `mutmut results`. Goal: no surviving mutant in the gate.
+[tool.mutmut]
+source_paths = ["linkv"]
+paths_to_mutate = ["linkv/policy.py"]
+tests_dir = ["tests/"]
+also_copy = ["bench"]
+pytest_add_cli_args_test_selection = ["tests/test_policy.py"]

@@ -1,5 +1,8 @@
 """The ONLY place linkV talks to linkONE: its local control socket.
 
+`request()` is generic (one JSON line in, one out, with trust checks), so the `linkv` CLI also
+uses it to talk to linkV's own daemon, which speaks the same tiny protocol.
+
 Protocol (observed on real linkONE 0.13.1): connect, send ONE JSON line, read ONE JSON line.
 We only ever send {"cmd":"status"} and {"cmd":"devices"} (read-only).
 """
@@ -89,7 +92,7 @@ def request(cmd, path=None, timeout=TIMEOUT):
             while b"\n" not in buf:                      # read until the end of the line
                 left = deadline - time.monotonic()
                 if left <= 0:
-                    raise LinkOneError("missing", "timed out waiting for linkONE")
+                    raise LinkOneError("missing", "timed out waiting for the server")
                 sock.settimeout(left)
                 chunk = sock.recv(4096)
                 if not chunk:                            # peer closed
@@ -98,7 +101,7 @@ def request(cmd, path=None, timeout=TIMEOUT):
                 if len(buf) > MAX_REPLY:
                     raise LinkOneError("bad_reply", "reply too large")
         except TimeoutError:
-            raise LinkOneError("missing", "timed out waiting for linkONE") from None
+            raise LinkOneError("missing", "timed out waiting for the server") from None
         except OSError as exc:
             raise LinkOneError("missing", f"connection problem: {exc.strerror}") from None
     finally:

@@ -3,10 +3,11 @@
 import argparse
 import json
 import os
+import re
 import stat
 import sys
 
-from . import CONTRACT, MIN_LINKONE, __version__, linkone
+from . import CONTRACT, MIN_LINKONE, __version__, daemon, linkone
 
 # Each check returns (name, level, message). level: ok | warn | FAIL.
 # Only FAIL makes doctor exit 1: linkONE problems are just warnings (linkV works without it).
@@ -52,14 +53,50 @@ def run_doctor(as_json):
     return 1 if failed else 0
 
 
+def parse_args(pairs):
+    """['action=set', 'value=30'] -> {'action': 'set', 'value': 30}. Whole numbers become int."""
+    out = {}
+    for p in pairs:
+        key, sep, value = p.partition("=")
+        if not sep or not key:
+            raise SystemExit(f"argument {p!r} must look like key=value")
+        out[key] = int(value) if re.fullmatch(r"-?\d+", value) else value
+    return out
+
+
+def ask_daemon(req):
+    """Send one request to the linkv daemon and print the answer. Exit 0 ok, 1 refused, 2 no daemon."""
+    try:
+        reply = linkone.request(req, path=daemon.socket_path())
+    except linkone.LinkOneError as exc:
+        print(f"linkv daemon not reachable ({exc}). Start it: linkv daemon", file=sys.stderr)
+        return 2
+    print(reply.get("text") or reply.get("error") or json.dumps(reply))
+    return 0 if reply.get("ok") else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="linkv", description="linkV voice assistant")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor", help="check the environment and the linkONE link").add_argument(
         "--json", action="store_true", help="machine-readable output")
     sub.add_parser("version", help="print versions")
+    d = sub.add_parser("daemon", help="run the daemon in this terminal (Ctrl+C stops it)")
+    d.add_argument("--live", action="store_true", help="really act (default: print what it would do)")
+    c = sub.add_parser("call", help="ask the daemon to run a tool, e.g. linkv call volume action=down")
+    c.add_argument("tool")
+    c.add_argument("args", nargs="*", help="key=value pairs")
+    sub.add_parser("confirm", help="confirm the pending risky action")
+    sub.add_parser("cancel", help="cancel the pending risky action")
     args = parser.parse_args(argv)
     if args.command == "doctor":
         return run_doctor(args.json)
+    if args.command == "daemon":
+        daemon.main(live=args.live)
+        return 0
+    if args.command == "call":
+        return ask_daemon({"cmd": "call", "tool": args.tool, "args": parse_args(args.args)})
+    if args.command in ("confirm", "cancel"):
+        return ask_daemon({"cmd": args.command})
     print(f"linkV {__version__} ({CONTRACT})")
     return 0
