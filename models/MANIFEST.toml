@@ -1,5 +1,8 @@
 # What linkV downloads, pinned by SHA-256. Weights and binaries live OUTSIDE git, in ~/.local/share/linkv/.
 # Licence column = what upstream states; re-check at publish time.
+# install = true: `linkv fetch` (install.sh) downloads it. The others were only used for the Unit 1 benchmark.
+# path: where the download goes (under ~/.local/share/linkv; models: models/<file>).
+# dir: where an archive is unpacked; strip: leading folders to drop (like tar --strip-components).
 
 [[binary]]
 name    = "llama.cpp b13346, Vulkan x64"
@@ -14,6 +17,8 @@ url     = "https://github.com/ggml-org/llama.cpp/releases/download/b13346/llama-
 sha256  = "62a715d2b94b21677561979037a082debb1ef30aea5ea932db6f0ccef0c3a974"
 licence = "MIT"
 dir     = "bin/llama-cuda128"         # needs the cudart bundle below on LD_LIBRARY_PATH; device CUDA0
+path    = "dl/llama-b13346-bin-ubuntu-cuda-12.8-x64.tar.gz"
+install = true
 
 [[binary]]
 name    = "llama.cpp b13346, CUDA 12.8 runtime libs (cudart, cublas)"
@@ -21,13 +26,19 @@ url     = "https://github.com/ggml-org/llama.cpp/releases/download/b13346/cudart
 sha256  = "44aa387e9433d6a3cd98081d968a3317ca7c64e688ddd54d225cdd63ccd1a291"
 licence = "NVIDIA CUDA EULA (redistributable runtime): check before publishing"
 dir     = "bin/llama-cuda128"
+path    = "dl/cudart-llama-b13346-bin-ubuntu-cuda-12.8-x64.tar.gz"
+install = true
 
 
 [[source]]
-name    = "whisper.cpp v1.9.6 source (GitHub tag tarball, built for CPU into ~/.local/share/linkv/src)"
+name    = "whisper.cpp v1.9.6 source (GitHub tag tarball; install.sh builds it with Vulkan)"
 url     = "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz"
 sha256  = "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445"
 licence = "MIT"
+path    = "src/whisper/whisper-v1.9.6.tar.gz"
+dir     = "src/whisper/tree"           # install.sh then builds it: cmake ... -DGGML_VULKAN=ON (build-vulkan/)
+strip   = 1
+install = true
 
 # ---- models (file = name under ~/.local/share/linkv/models/) ----
 
@@ -44,6 +55,7 @@ licence = "MIT (OpenAI Whisper weights)"
 name    = "whisper small.en"
 role    = "stt"
 file    = "ggml-small.en.bin"
+install = true
 url     = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin"
 sha256  = "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d"
 size_mb = 488
@@ -53,6 +65,7 @@ licence = "MIT (OpenAI Whisper weights)"
 name    = "Qwen3.5-2B Q4_K_M"
 role    = "llm"
 file    = "Qwen3.5-2B-Q4_K_M.gguf"
+install = true
 url     = "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf"
 sha256  = "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
 size_mb = 1281
@@ -100,6 +113,7 @@ licence = "LFM Open License (Liquid AI; check commercial limits)"
 name    = "Piper voice en_US joe medium"
 role    = "tts"
 file    = "en_US-joe-medium.onnx"
+install = true
 url     = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx"
 sha256  = "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2"
 size_mb = 61
@@ -109,6 +123,7 @@ licence = "voice dataset CC0 (its MODEL_CARD); re-check the voice repo's licence
 name    = "Piper voice en_US joe medium, config"
 role    = "tts"
 file    = "en_US-joe-medium.onnx.json"
+install = true
 url     = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx.json"
 sha256  = "9b91a652090ffa8a49e36569afa9acc8ead2b3a22a950e8e6ca11914f3e85d56"
 size_mb = 0

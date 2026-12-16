@@ -1,4 +1,4 @@
-"""Command line: doctor, version, daemon, call, say, ask, confirm, cancel, hotkey, speak."""
+"""Command line: doctor, version, daemon, call, say, ask, confirm, cancel, hotkey, speak, fetch."""
 
 import argparse
 import json
@@ -9,7 +9,7 @@ import stat
 import sys
 import time
 
-from . import CONTRACT, MIN_LINKONE, __version__, audio, daemon, hotkey, linkone, tts
+from . import CONTRACT, MIN_LINKONE, __version__, audio, daemon, fetch, hotkey, linkone, tts
 from . import worker as W
 
 # Each check returns (name, level, message). level: ok | warn | FAIL.
@@ -194,6 +194,8 @@ def main(argv=None):
     sub.add_parser("cancel", help="cancel the pending risky action")
     k = sub.add_parser("speak", help='check the voice and speakers, e.g. linkv speak "hello"')
     k.add_argument("text", nargs="+")
+    f = sub.add_parser("fetch", help="download the models and tools (sha256-checked, see models/MANIFEST.toml)")
+    f.add_argument("--check", action="store_true", help="only verify what is there, download nothing")
     h = sub.add_parser("hotkey", help=f"the GNOME shortcut ({hotkey.KEY_LABEL}) that runs `linkv ask`")
     h.add_argument("action", choices=["show", "install", "remove"])
     args = parser.parse_args(argv)
@@ -208,6 +210,8 @@ def main(argv=None):
         return ask_daemon({"cmd": "say", "text": " ".join(args.text)}, why=args.why)
     if args.command == "ask":
         return ask_daemon({"cmd": "ask", "why": args.why}, why=args.why)
+    if args.command == "fetch":
+        return 1 if fetch.fetch(check=args.check) else 0
     if args.command == "speak":
         return speak(" ".join(args.text))
     if args.command == "hotkey":

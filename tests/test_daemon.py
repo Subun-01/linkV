@@ -498,14 +498,19 @@ def test_ask_end_to_end_with_the_real_voice(runtime, monkeypatch, tmp_path):
     thread.start()
     try:
         assert ask(path)["text"] == "Volume down."
+        def played():
+            f = tmp_path / "played"
+            return [int(x.split()[0]) for x in f.read_text().split("\n") if x] if f.exists() else []
         for _ in range(200):                                   # Piper loads, speaks, exits
             _t.sleep(0.05)
-            lines = (tmp_path / "played").read_text().split("\n") if (tmp_path / "played").exists() else []
-            if len(lines) >= 4:                                # 3 sounds: listen beep, done beep, reply
+            if played() and played()[-1] > 20000:              # the reply arrived (a beep is ~6000 bytes)
                 break
-        sizes = [int(x.split()[0]) for x in lines if x]
-        assert sizes[:2] == [len(tts.BEEPS["listen"]), len(tts.BEEPS["done"])]
-        assert 0.5 < sizes[2] / 2 / tts.VOICE_RATE < 3                        # about a second of real speech
+        sizes = played()
+        # The "got it" beep may be cut by the reply here: the FAKE whisper answers in milliseconds
+        # (real whisper takes about 0.6 s, the beep 0.12 s). A cut beep writes no line.
+        # The exact order of sounds is tested with the FAKE speaker above.
+        assert sizes[0] == len(tts.BEEPS["listen"]) and sizes[1:-1] in ([], [len(tts.BEEPS["done"])])
+        assert 0.5 < sizes[-1] / 2 / tts.VOICE_RATE < 3                       # about a second of real speech
     finally:
         speaker.stop()
         loop.call_soon_threadsafe(srv.close)
