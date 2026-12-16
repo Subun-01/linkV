@@ -1,0 +1,43 @@
+# linkV daemon as a systemd USER service: no root. install.sh copies this to
+# ~/.config/systemd/user/linkv.service and replaces @LINKV@ with the path of the linkv command.
+# Logs: journalctl --user -u linkv     Stop: systemctl --user stop linkv
+# NOTE: unit files have no end-of-line comments: "Key=value  # text" makes "value  # text" the
+# value, and systemd then IGNORES the line (only a warning). Comments go on their own lines.
+[Unit]
+Description=linkV voice assistant (hotkey Ctrl+Alt+Space)
+# It needs your desktop session (PipeWire, notifications, the session bus): start and stop with it.
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=@LINKV@ daemon --live
+# The LLM worker runs in its own memory-capped scope, so stopping this service does not end it by
+# itself. A clean stop does; this line also ends it after a crash or an out-of-memory kill.
+ExecStopPost=-/usr/bin/pkill -u %U -f -- "--host %t/linkv/llm.sock"
+Restart=on-failure
+RestartSec=3
+
+# ---- Hardening. Every option was tested on this PC with whisper (Vulkan), llama-server (CUDA),
+# Piper (onnxruntime), pw-play, notify-send, nvidia-smi, busctl and loginctl running inside.
+# None needs root or a mount namespace. Children (whisper, Piper, llama-server) inherit them.
+# No setuid tricks: privileges can never grow.
+NoNewPrivileges=yes
+# Unix sockets only: no internet, not even localhost TCP.
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+# No memory that is writable AND executable (works with CUDA, Vulkan and onnxruntime here).
+MemoryDenyWriteExecute=yes
+# The usual system calls of a service; any other fails with EPERM.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Files it creates are private.
+UMask=0077
+# Daemon + whisper + Piper peaked at about 0.3 GB. The LLM has its own 2.5G cap (worker.py).
+MemoryMax=1G
+
+[Install]
+WantedBy=graphical-session.target

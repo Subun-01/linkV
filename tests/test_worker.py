@@ -33,7 +33,7 @@ def make(folder, mode="normal", reply=None, **kw):
     if reply is not None:
         env["FAKE_REPLY"] = reply
     w = W.Worker(os.path.join(folder, "llm.sock"),
-                 argv=lambda sock, key: [sys.executable, FAKE, "--host", sock, "--api-key", key], env=env, **kw)
+                 argv=lambda sock: [sys.executable, FAKE, "--host", sock], env=env, **kw)
     return w
 
 
@@ -168,7 +168,7 @@ def test_never_ready_gives_up(folder, monkeypatch):
 
 
 def test_missing_program(folder):
-    w = W.Worker(os.path.join(folder, "llm.sock"), argv=lambda s, k: ["/nonexistent/llama-server"], env={})
+    w = W.Worker(os.path.join(folder, "llm.sock"), argv=lambda s: ["/nonexistent/llama-server"], env={})
     with pytest.raises(W.WorkerError, match="could not start"):
         w.warm()
 
@@ -182,10 +182,23 @@ def test_stale_socket_file_is_replaced(folder):
 
 
 def test_real_command_is_capped_and_on_a_unix_socket():
-    argv = W.llama_argv("/run/user/1/linkv/llm.sock", "k")
+    argv = W.llama_argv("/run/user/1/linkv/llm.sock")
     assert argv[argv.index("--host") + 1].endswith(".sock")              # never a TCP address
+    assert "--api-key" not in argv                                       # the key is never on a command line
     if argv[0] == "systemd-run":
-        assert f"MemoryMax={W.MEMORY_MAX}" in argv
+        assert f"MemoryMax={W.MEMORY_MAX}" in argv and "--description=linkV LLM worker" in argv
+
+
+def test_the_key_is_in_the_environment_not_the_command_line(folder):
+    w = make(folder)
+    w.warm()
+    try:
+        cmdline = open(f"/proc/{w.proc.pid}/cmdline", "rb").read().decode()
+        environ = open(f"/proc/{w.proc.pid}/environ", "rb").read().decode()
+        assert len(w.key) == 32 and w.key not in cmdline and f"LLAMA_API_KEY={w.key}" in environ.split("\0")
+        assert oct(os.stat(f"/proc/{w.proc.pid}/environ").st_mode & 0o777) == "0o400"   # only we can read it
+    finally:
+        w.stop()
 
 
 # ---- REAL model on the GPU (opt-in) -----------------------------------------------------------

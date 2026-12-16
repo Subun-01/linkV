@@ -31,13 +31,18 @@ class WorkerError(Exception):
     pass
 
 
-def llama_argv(sock, key):
-    """The real command: llama-server on a Unix socket, inside a memory-capped systemd scope."""
-    argv = [os.path.join(LLAMA_DIR, "llama-server"), "-m", MODEL, "--host", sock, "--api-key", key,
+def llama_argv(sock):
+    """The real command: llama-server on a Unix socket, inside a memory-capped systemd scope.
+    The API key is NOT here: it goes in the environment (LLAMA_API_KEY). Any user on the PC can
+    read a command line (`ps`), and systemd would write it into the journal; an environment is
+    private to its owner."""
+    argv = [os.path.join(LLAMA_DIR, "llama-server"), "-m", MODEL, "--host", sock,
             "--device", "CUDA0", "-ngl", "99", "-c", "2048", "--parallel", "1", "--no-webui", "--jinja"]
     if shutil.which("systemd-run"):
-        # --scope runs the command in THIS process tree but in its own cgroup with a memory limit
-        argv = ["systemd-run", "--user", "--scope", "--quiet", "-p", f"MemoryMax={MEMORY_MAX}"] + argv
+        # --scope runs the command in THIS process tree but in its own cgroup with a memory limit.
+        # --description: what the journal shows instead of the whole command line.
+        argv = ["systemd-run", "--user", "--scope", "--quiet", "--description=linkV LLM worker",
+                "-p", f"MemoryMax={MEMORY_MAX}"] + argv
     return argv
 
 
@@ -122,7 +127,8 @@ class Worker:
         old = os.umask(0o077)                    # the socket and log are born private
         log = open(log_path, "w")
         try:
-            self.proc = subprocess.Popen(self.argv(self.sock_path, self.key), env=self.env, stdin=subprocess.DEVNULL,
+            self.proc = subprocess.Popen(self.argv(self.sock_path), env=dict(self.env, LLAMA_API_KEY=self.key),
+                                         stdin=subprocess.DEVNULL,
                                          stdout=log, stderr=log, start_new_session=True, umask=0o077)
         except OSError as exc:                   # program missing, not executable, ...
             self.retry_at = self.now() + BACKOFF_S

@@ -1,6 +1,6 @@
 """FAKE llama-server for tests: NOT the real one. Speaks just enough of its HTTP API over a Unix socket.
 
-Usage: python fake_llama.py --host PATH.sock --api-key KEY    (other arguments are ignored)
+Usage: LLAMA_API_KEY=KEY python fake_llama.py --host PATH.sock    (other arguments are ignored)
 FAKE_MODE (env): normal | slow (answer after 10 s) | crash (exit on first question)
                  | garbage (non-JSON body) | never_ready (never answers /health) | die_at_start
 FAKE_REPLY (env): the model text to return (default: a lock call).
@@ -15,7 +15,7 @@ import time
 
 args = sys.argv[1:]
 sock = args[args.index("--host") + 1]
-key = args[args.index("--api-key") + 1]
+key = os.environ["LLAMA_API_KEY"]           # like the real one: the key comes from the environment
 mode = os.environ.get("FAKE_MODE", "normal")
 reply = os.environ.get("FAKE_REPLY", '{"tool": "lock", "args": {}}')
 
